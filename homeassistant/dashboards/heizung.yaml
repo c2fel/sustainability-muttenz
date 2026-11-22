@@ -1,0 +1,273 @@
+# Dashboard "Heizung" (Hoval TTE-GW) – nur Standardkarten, kein HACS nötig.
+# Einbinden als YAML-Dashboard (configuration.yaml), siehe docs/heizung-hoval.md:
+#   lovelace:
+#     dashboards:
+#       dashboard-heizung:
+#         mode: yaml
+#         title: Heizung
+#         icon: mdi:radiator
+#         show_in_sidebar: true
+#         filename: dashboards/heizung.yaml
+# Alternativ: neues Dashboard anlegen → ⋮ → "Raw-Konfigurationseditor" → Inhalt einfügen.
+title: Heizung
+views:
+  - title: Heizung
+    path: heizung
+    icon: mdi:radiator
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Jetzt
+            icon: mdi:fire
+          - type: tile
+            entity: binary_sensor.hoval_brenner
+            name: Brenner
+          - type: tile
+            entity: sensor.hoval_modulation
+            name: Modulation
+          - type: tile
+            entity: binary_sensor.hoval_heizbetrieb
+            name: Heizbetrieb
+          - type: tile
+            entity: binary_sensor.hoval_warmwasserladung
+            name: Warmwasserladung
+          - type: tile
+            entity: sensor.hoval_aussentemperatur
+            name: Aussen
+          - type: tile
+            entity: sensor.hoval_kesseltemperatur
+            name: Kessel
+          - type: tile
+            entity: sensor.hoval_vorlauf_hk1
+            name: Vorlauf HK1
+          - type: tile
+            entity: sensor.hoval_warmwasser
+            name: Warmwasser
+          - type: tile
+            entity: sensor.hoval_status_hk1
+            name: Heizkreis 1
+          - type: tile
+            entity: sensor.hoval_status_warmwasser
+            name: Warmwasser-Regelung
+          - type: tile
+            entity: binary_sensor.hoval_storung
+            name: Störung
+          - type: tile
+            entity: sensor.hoval_gasleistung_geschatzt
+            name: Gasleistung (Schätzung)
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Heute
+            icon: mdi:calendar-today
+          - type: tile
+            entity: sensor.hoval_heizbetrieb_heute
+            name: Heizbetrieb
+          - type: tile
+            entity: sensor.hoval_warmwasser_heute
+            name: Warmwasser
+          - type: tile
+            entity: sensor.hoval_brennerstarts_tag
+            name: Brennerstarts
+          - type: tile
+            entity: sensor.hoval_brennerlaufzeit_pro_start_heute
+            name: Laufzeit pro Start
+          - type: tile
+            entity: sensor.hoval_gas_tag
+            name: Gas (Schätzung)
+          - type: tile
+            entity: sensor.hoval_gas_heute_kosten
+            name: Kosten
+
+      - type: grid
+        column_span: 2
+        cards:
+          - type: heading
+            heading: Verlauf 48 Stunden
+            icon: mdi:chart-line
+          - type: history-graph
+            title: Temperaturen
+            hours_to_show: 48
+            entities:
+              - entity: sensor.hoval_aussentemperatur
+                name: Aussen
+              - entity: sensor.hoval_kesseltemperatur
+                name: Kessel
+              - entity: sensor.hoval_vorlauf_hk1
+                name: Vorlauf HK1
+              - entity: sensor.hoval_vorlauf_soll_hk1
+                name: Vorlauf-Soll HK1
+              - entity: sensor.hoval_warmwasser
+                name: Warmwasser
+          - type: history-graph
+            title: Brenner und Betriebsart
+            hours_to_show: 48
+            entities:
+              - entity: binary_sensor.hoval_brenner
+                name: Brenner
+              - entity: binary_sensor.hoval_heizbetrieb
+                name: Heizbetrieb
+              - entity: binary_sensor.hoval_warmwasserladung
+                name: Warmwasser
+          - type: history-graph
+            title: Modulation
+            hours_to_show: 48
+            entities:
+              - entity: sensor.hoval_modulation
+                name: Modulation
+
+      - type: grid
+        column_span: 2
+        cards:
+          - type: heading
+            heading: Lief die Heizung?
+            icon: mdi:calendar-check
+          - type: statistics-graph
+            title: Heizbetrieb pro Tag (Stunden, 0 = nein)
+            entities:
+              - entity: sensor.hoval_heizbetrieb_heute
+                name: Heizbetrieb
+              - entity: sensor.hoval_warmwasser_heute
+                name: Warmwasser
+            stat_types:
+              - max
+            period: day
+            days_to_show: 60
+            chart_type: bar
+          - type: statistics-graph
+            title: Heiztage pro Monat
+            entities:
+              - entity: sensor.hoval_heiztage_gesamt
+                name: Heiztage
+            stat_types:
+              - change
+            period: month
+            days_to_show: 1100
+            chart_type: bar
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Dieses Jahr
+            icon: mdi:calendar-range
+          - type: tile
+            entity: sensor.hoval_heiztage_jahr
+            name: Heiztage
+          - type: tile
+            entity: sensor.hoval_heizgradtage_jahr
+            name: Heizgradtage (20/12)
+          - type: tile
+            entity: sensor.hoval_gas_jahr
+            name: Gas (Schätzung)
+          - type: tile
+            entity: sensor.hoval_gas_jahr_m3
+            name: Gas m³
+          - type: tile
+            entity: sensor.hoval_gas_pro_heizgradtag
+            name: Gas pro Heizgradtag
+          - type: tile
+            entity: sensor.hoval_gas_jahr_kosten
+            name: Kosten
+
+      - type: grid
+        column_span: 2
+        cards:
+          - type: heading
+            heading: Gasverbrauch (Schätzung)
+            icon: mdi:meter-gas
+          - type: statistics-graph
+            title: Gas pro Tag (kWh)
+            entities:
+              - entity: sensor.hoval_gasverbrauch
+                name: Gas
+            stat_types:
+              - change
+            period: day
+            days_to_show: 60
+            chart_type: bar
+          - type: statistics-graph
+            title: Gas pro Monat (kWh)
+            entities:
+              - entity: sensor.hoval_gasverbrauch
+                name: Gas
+            stat_types:
+              - change
+            period: month
+            days_to_show: 1100
+            chart_type: bar
+          - type: tile
+            entity: sensor.hoval_gas_monat
+            name: Gas diesen Monat
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Jahresvergleich
+            icon: mdi:archive
+          - type: markdown
+            content: >
+              {% set a = state_attr('sensor.hoval_jahresarchiv', 'jahre') or {} %}
+              | Jahr | Heiztage | Gas kWh | HGT | kWh/HGT |
+
+              |---|---:|---:|---:|---:|
+
+              {% for j in a | sort %}{% set w = a[j] %}| {{ j }} | {{ w.heiztage }} | {{ w.gas_kwh | int }} | {{ w.heizgradtage | int }} | {{ (w.gas_kwh / w.heizgradtage) | round(1) if w.heizgradtage else '–' }} |
+
+              {% endfor %}| {{ now().year }} (laufend) | {{ states('sensor.hoval_heiztage_jahr') | int(0) }} | {{ states('sensor.hoval_gas_jahr') | float(0) | int }} | {{ states('sensor.hoval_heizgradtage_jahr') | float(0) | int }} | {{ states('sensor.hoval_gas_pro_heizgradtag') }} |
+
+
+              Archiv wird jeweils am 31.12. um 23:59 ergänzt.
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Kessel und Wartung
+            icon: mdi:wrench
+          - type: entities
+            entities:
+              - entity: sensor.hoval_betriebsstunden
+                name: Betriebsstunden
+              - entity: sensor.hoval_brennerstarts
+                name: Brennerstarts gesamt
+              - entity: sensor.hoval_kessel_soll
+                name: Kessel-Soll
+              - entity: sensor.hoval_warmwasser_soll
+                name: Warmwasser-Soll
+              - entity: sensor.hoval_fehlercode
+                name: Fehlercode (0 = keiner)
+          - type: statistics-graph
+            title: Brennerstarts pro Tag
+            entities:
+              - entity: sensor.hoval_brennerstarts
+                name: Starts
+            stat_types:
+              - change
+            period: day
+            days_to_show: 60
+            chart_type: bar
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Einstellungen Gasschätzung
+            icon: mdi:cog
+          - type: entities
+            entities:
+              - entity: input_number.hoval_nennwaermebelastung_kw
+                name: Nenn-Wärmebelastung (Typenschild)
+              - entity: input_number.hoval_kalibrierfaktor
+                name: Kalibrierfaktor (Gaszähler)
+              - entity: input_number.hoval_hs_hi_faktor
+                name: Hs/Hi
+              - entity: input_number.hoval_brennwert_kwh_m3
+                name: Brennwert
+              - entity: input_number.hoval_gaspreis_rp_kwh
+                name: Gaspreis
+              - entity: input_number.hoval_heiztag_schwelle_min
+                name: Heiztag ab
+              - entity: counter.hoval_heiztage
+                name: Heiztage (Zähler, Korrektur möglich)

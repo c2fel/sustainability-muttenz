@@ -87,6 +87,15 @@ Datenquellen und Nutzungsbedingungen: [docs/datenquellen.md](docs/datenquellen.m
   (`/` Übersicht, `/reports/charging/` Ladestatistik, Platz für `/api/v1/…`), Zugriffsschutz
   pro Pfad, Webserver, optionaler Push der Daten in den Branch `data`, Ressourcen.
 
+## Heizung: Hoval-Gaskessel in Home Assistant
+
+Zweiter Teil des Projekts: Der Hoval-Gaskessel wird über das TopTronic-E-Gateway (Modbus TCP,
+nur lesend, gedrosselte Abfrage) in Home Assistant eingebunden. Dashboard „Heizung“ mit
+Heizbetrieb pro Tag, Heiztagen pro Jahr, geschätztem Gasverbrauch pro Tag/Monat/Jahr und
+Heizgradtagen. Anleitung und Registerliste: **[docs/heizung-hoval.md](docs/heizung-hoval.md)**
+(Paket `homeassistant/packages/hoval_tte.yaml`, Dashboard `homeassistant/dashboards/heizung.yaml`,
+Prüfskript `tools/hoval_probe.py`).
+
 ## Aufbau
 
 ```
@@ -103,6 +112,8 @@ ladestatistik/
   templates/dashboard.html
 tarife.toml      manuell erfasste Tarife (Preisverlauf, versioniert)
 deploy/          Auto-Deploy, systemd, Docker, Home-Assistant-Add-on, cloudflared, git-publish.sh
+homeassistant/   HA-Paket und Dashboard für den Hoval-Kessel (Modbus, nur lesen)
+tools/           hoval_probe.py: prüft, welche Hoval-Datenpunkte die Anlage liefert
 docs/            Standorte, Datenquellen, Methodik, Betrieb
 tests/           Unit-Tests (unittest)
 ```
