@@ -1,0 +1,360 @@
+{
+ "datum": "2026-11-25",
+ "quelle": "tools/hoval_probe.py",
+ "register": {
+  "1477": {
+   "name": "AF1 Aussenfühler 1",
+   "status": "ok",
+   "wert": 8.0,
+   "einheit": "°C"
+  },
+  "1509": {
+   "name": "AF2 Aussenfühler 2",
+   "status": "ok",
+   "wert": 0.0,
+   "einheit": "°C"
+  },
+  "18722": {
+   "name": "Status Wärmeerzeugerregelung",
+   "status": "ok",
+   "wert": 1,
+   "einheit": ""
+  },
+  "18723": {
+   "name": "FA-Status",
+   "status": "ok",
+   "wert": 6,
+   "einheit": ""
+  },
+  "18724": {
+   "name": "Wärmeerzeuger-Soll",
+   "status": "ok",
+   "wert": 54.0,
+   "einheit": "°C"
+  },
+  "18725": {
+   "name": "Wärmeerzeuger-Ist",
+   "status": "ok",
+   "wert": 55.0,
+   "einheit": "°C"
+  },
+  "18726": {
+   "name": "Modulation",
+   "status": "ok",
+   "wert": 33,
+   "einheit": "%"
+  },
+  "18742": {
+   "name": "Rücklauftemperatur Wärmeerzeuger",
+   "status": "ok",
+   "wert": 0.0,
+   "einheit": "°C"
+  },
+  "18739": {
+   "name": "Pumpe Wärmeerzeuger",
+   "status": "ok",
+   "wert": 0,
+   "einheit": "%"
+  },
+  "18731": {
+   "name": "Aktuelle Leistung Heizen",
+   "status": "ok",
+   "wert": 0.0,
+   "einheit": "kW"
+  },
+  "1505": {
+   "name": "Wärmemenge Heizen",
+   "status": "ok",
+   "wert": 0.0,
+   "einheit": "MWh"
+  },
+  "1507": {
+   "name": "Betriebsstunden Wärmeerzeuger",
+   "status": "ok",
+   "wert": 3763,
+   "einheit": "h"
+  },
+  "1518": {
+   "name": "Schaltzyklen Wärmeerzeuger",
+   "status": "ok",
+   "wert": 2713,
+   "einheit": ""
+  },
+  "18727": {
+   "name": "Betriebsstunden Wärmeerzeuger >50%",
+   "status": "ok",
+   "wert": 809,
+   "einheit": "h"
+  },
+  "18729": {
+   "name": "Schaltzyklen Wärmeerzeuger >50%",
+   "status": "ok",
+   "wert": 33569,
+   "einheit": ""
+  },
+  "18760": {
+   "name": "Anlage Vorlauftemperatur Heizen",
+   "status": "ok",
+   "wert": 55.0,
+   "einheit": "°C"
+  },
+  "1501": {
+   "name": "Status Heizkreisregelung HK1",
+   "status": "ok",
+   "wert": 1,
+   "einheit": ""
+  },
+  "1513": {
+   "name": "Vorlauf-Ist HK1",
+   "status": "ok",
+   "wert": 51.5,
+   "einheit": "°C"
+  },
+  "19562": {
+   "name": "Vorlauf-Soll HK1",
+   "status": "ok",
+   "wert": 52.0,
+   "einheit": "°C"
+  },
+  "19610": {
+   "name": "Rücklauf-Ist HK1",
+   "status": "ok",
+   "wert": 0.0,
+   "einheit": "°C"
+  },
+  "1502": {
+   "name": "Status Heizkreisregelung HK2",
+   "status": "ok",
+   "wert": 1,
+   "einheit": ""
+  },
+  "1514": {
+   "name": "Vorlauf-Ist HK2",
+   "status": "ok",
+   "wert": 52.4,
+   "einheit": "°C"
+  },
+  "19563": {
+   "name": "Vorlauf-Soll HK2",
+   "status": "ok",
+   "wert": 51.9,
+   "einheit": "°C"
+  },
+  "1493": {
+   "name": "Raum-Soll HK1 (aktuell wirksam)",
+   "status": "ok",
+   "wert": 23.0,
+   "einheit": "°C"
+  },
+  "1494": {
+   "name": "Raum-Soll HK2 (aktuell wirksam)",
+   "status": "ok",
+   "wert": 23.0,
+   "einheit": "°C"
+  },
+  "19658": {
+   "name": "Mischer HK1",
+   "status": "ok",
+   "wert": 0,
+   "einheit": "%"
+  },
+  "19659": {
+   "name": "Mischer HK2",
+   "status": "ok",
+   "wert": 0,
+   "einheit": "%"
+  },
+  "19706": {
+   "name": "Pumpe HK1",
+   "status": "ok",
+   "wert": 1,
+   "einheit": ""
+  },
+  "19707": {
+   "name": "Pumpe HK2",
+   "status": "ok",
+   "wert": 1,
+   "einheit": ""
+  },
+  "1504": {
+   "name": "Status Warmwasserregelung",
+   "status": "ok",
+   "wert": 0,
+   "einheit": ""
+  },
+  "1499": {
+   "name": "Warmwasser-Soll",
+   "status": "ok",
+   "wert": 55.0,
+   "einheit": "°C"
+  },
+  "1500": {
+   "name": "Warmwasser-Ist SF",
+   "status": "ok",
+   "wert": 54.8,
+   "einheit": "°C"
+  },
+  "19754": {
+   "name": "SLP Warmwasser-Ladepumpe",
+   "status": "ok",
+   "wert": 0,
+   "einheit": ""
+  },
+  "1528": {
+   "name": "Brennerflamme (Automat)",
+   "status": "ok",
+   "wert": 255,
+   "einheit": ""
+  },
+  "1525": {
+   "name": "WEZ-Temperatur (Automat)",
+   "status": "ok",
+   "wert": 54.0,
+   "einheit": "°C"
+  },
+  "1526": {
+   "name": "Abgastemperatur RS485 (Automat)",
+   "status": "ok",
+   "wert": 46.5,
+   "einheit": "°C"
+  },
+  "1535": {
+   "name": "Rücklauftemperatur (Automat)",
+   "status": "ok",
+   "wert": 0.0,
+   "einheit": "°C"
+  },
+  "1536": {
+   "name": "WEZ-Leistung (Automat)",
+   "status": "ok",
+   "wert": 36,
+   "einheit": "%"
+  },
+  "1539": {
+   "name": "WEZ-Status / Brennerstatus (Automat)",
+   "status": "ok",
+   "wert": 6,
+   "einheit": ""
+  },
+  "1534": {
+   "name": "Fehlercode vom Automaten",
+   "status": "ok",
+   "wert": 255,
+   "einheit": ""
+  },
+  "1573": {
+   "name": "Aktiver Fehler 1 – Fehlercode",
+   "status": "ok",
+   "wert": 65535,
+   "einheit": ""
+  },
+  "27534": {
+   "name": "Sammelstörung Störmeldeausgang",
+   "status": "ok",
+   "wert": 0,
+   "einheit": ""
+  },
+  "1478": {
+   "name": "Betriebswahl Heizkreis 1",
+   "status": "ok",
+   "wert": 1,
+   "einheit": ""
+  },
+  "1479": {
+   "name": "Betriebswahl Heizkreis 2",
+   "status": "ok",
+   "wert": 1,
+   "einheit": ""
+  },
+  "27510": {
+   "name": "Regelstrategie HK1 (VL-Sollwertbestimmung)",
+   "status": "ok",
+   "wert": 0,
+   "einheit": ""
+  },
+  "27511": {
+   "name": "Regelstrategie HK2 (VL-Sollwertbestimmung)",
+   "status": "ok",
+   "wert": 0,
+   "einheit": ""
+  },
+  "1481": {
+   "name": "Normal-Raumtemperatur HK1",
+   "status": "ok",
+   "wert": 22.0,
+   "einheit": "°C"
+  },
+  "1482": {
+   "name": "Spar-Raumtemperatur HK1",
+   "status": "ok",
+   "wert": 16.0,
+   "einheit": "°C"
+  },
+  "1483": {
+   "name": "Normal-Raumtemperatur HK2",
+   "status": "ok",
+   "wert": 22.0,
+   "einheit": "°C"
+  },
+  "1484": {
+   "name": "Spar-Raumtemperatur HK2",
+   "status": "ok",
+   "wert": 16.0,
+   "einheit": "°C"
+  },
+  "30612": {
+   "name": "Heizkennlinie: Auslegepunkt Aussentemperatur",
+   "status": "nicht bereitgestellt",
+   "hinweis": "wiederholt den vorherigen Wert – Adresse wird vom Gateway nicht bereitgestellt"
+  },
+  "30615": {
+   "name": "Heizkennlinie: Auslegepunkt Vorlauftemperatur",
+   "status": "nicht bereitgestellt",
+   "hinweis": "wiederholt den vorherigen Wert – Adresse wird vom Gateway nicht bereitgestellt"
+  },
+  "30618": {
+   "name": "Heizkennlinie: Fusspunkt Vorlauftemperatur",
+   "status": "nicht bereitgestellt",
+   "hinweis": "wiederholt den vorherigen Wert – Adresse wird vom Gateway nicht bereitgestellt"
+  },
+  "30687": {
+   "name": "Vorlauf Minimaltemperatur",
+   "status": "nicht bereitgestellt",
+   "hinweis": "wiederholt den vorherigen Wert – Adresse wird vom Gateway nicht bereitgestellt"
+  },
+  "30690": {
+   "name": "Vorlauf Maximaltemperatur",
+   "status": "nicht bereitgestellt",
+   "hinweis": "wiederholt den vorherigen Wert – Adresse wird vom Gateway nicht bereitgestellt"
+  },
+  "30684": {
+   "name": "Überhöhung/Abschlag VL-Sollwert",
+   "status": "nicht bereitgestellt",
+   "hinweis": "wiederholt den vorherigen Wert – Adresse wird vom Gateway nicht bereitgestellt"
+  },
+  "1490": {
+   "name": "Vorlauf-Soll Konstantanforderung HK1",
+   "status": "ok",
+   "wert": 0.0,
+   "einheit": "°C"
+  },
+  "1491": {
+   "name": "Vorlauf-Soll Konstantanforderung HK2",
+   "status": "ok",
+   "wert": 70.0,
+   "einheit": "°C"
+  },
+  "1561": {
+   "name": "Betriebswahl Wärmeerzeuger",
+   "status": "ok",
+   "wert": 1,
+   "einheit": ""
+  },
+  "27549": {
+   "name": "Aussentemperatur Freigabe Wärmeerzeuger",
+   "status": "ok",
+   "wert": -50.0,
+   "einheit": "°C"
+  }
+ }
+}

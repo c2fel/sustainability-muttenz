@@ -1,119 +1,159 @@
 # Heizung: Hoval TopTronic E Gateway (TTE-GW) in Home Assistant
 
-**Stand:** vorbereitet und gegen ein simuliertes Gateway mit Home Assistant 2026.2 getestet,
-**noch nicht an der echten Anlage**. Zuerst das Prüfskript laufen lassen (Schritt 2).
+**Stand:** seit 25.11.2026 an der Anlage in Betrieb (Home Assistant 2026.11, HA OS auf dem
+Raspberry Pi). Es wird **nur gelesen** – keine Sollwerte, keine Betriebsarten, keine
+Schreibbefehle.
 
-Was danach im Dashboard „Heizung“ sichtbar ist:
+Im Dashboard „Heizung“ gibt es dafür den Reiter **„Gaskessel“**:
 
-* **Jetzt:** Brenner an/aus, Modulation, Heizbetrieb vs. Warmwasserladung, Aussen-, Kessel-,
-  Vorlauf- und Warmwassertemperatur, Status Heizkreis/Warmwasser im Klartext, Störung.
-* **Lief die Heizung?** Heizbetrieb pro Tag in Stunden (0 = nein), Heiztage pro Monat,
-  Heiztage im laufenden Jahr, Jahresvergleich (Archiv jeweils am 31.12.).
-* **Gas (Schätzung):** pro Tag, Monat, Jahr in kWh und m³, Kosten, Gas pro Heizgradtag
-  (witterungsbereinigt, über Jahre vergleichbar).
-* **Kessel:** Betriebsstunden, Brennerstarts pro Tag, mittlere Laufzeit pro Start (Taktung),
+* **Jetzt:** Brenner an/aus, Modulation, Heizbetrieb vs. Warmwasserladung, Aussen-, Kessel-
+  und Warmwassertemperatur, Störung, geschätzte Gasleistung.
+* **Heizkreise:** Status, Vorlauf-Ist und Vorlauf-Soll von Heizkreis 1 und 2, dazu die am
+  Regler eingestellten Raumtemperaturen und die Betriebswahl (nur Anzeige).
+* **Heute / Dieses Jahr:** Heizbetrieb in Stunden, Brennerstarts, Gas in kWh, m³ und CHF,
+  Heiztage, Heizgradtage, Gas pro Heizgradtag.
+* **Lief die Heizung?** Heizbetrieb pro Tag (0 = nein), Heiztage pro Monat, Jahresvergleich
+  (Archiv jeweils am 31.12.).
+* **Kessel:** Betriebsstunden, Brennerstarts pro Tag, Laufzeit pro Start (Taktung),
   Fehlercode mit Benachrichtigung.
 
-Es wird **nur gelesen** – keine Sollwerte, keine Betriebsarten, keine Schreibbefehle.
+Dateien:
 
-Dateien: [`homeassistant/packages/hoval_tte.yaml`](../homeassistant/packages/hoval_tte.yaml),
-[`homeassistant/dashboards/heizung.yaml`](../homeassistant/dashboards/heizung.yaml),
-[`tools/hoval_probe.py`](../tools/hoval_probe.py)
+| Datei | Zweck |
+|---|---|
+| [`homeassistant/packages/hoval_tte.yaml`](../homeassistant/packages/hoval_tte.yaml) | Modbus-Sensoren und alle abgeleiteten Werte |
+| [`homeassistant/dashboards/gaskessel_view.yaml`](../homeassistant/dashboards/gaskessel_view.yaml) | Reiter „Gaskessel“ |
+| [`homeassistant/hoval_geprueft.json`](../homeassistant/hoval_geprueft.json) | Befund: welche Adressen die Anlage liefert |
+| [`tools/hoval_probe.py`](../tools/hoval_probe.py) | Prüfskript (liest jede Adresse einmal) |
+| [`tools/ha_dashboard_view.py`](../tools/ha_dashboard_view.py) | fügt den Reiter in ein bestehendes Dashboard ein |
+
+## Befund an der Anlage (25.11.2026)
+
+* **Das Gateway meldet unbekannte Adressen nicht als Fehler.** Es antwortet mit dem zuletzt
+  gelieferten Wert noch einmal. Ein einzelner Lesewert beweist darum nichts; das Prüfskript
+  macht bei gleichen Werten eine Gegenprobe mit einem Kontrollregister. Das Paket verwendet
+  nur Adressen, die in `hoval_geprueft.json` den Status `ok` haben (ein Test erzwingt das).
+* **Vorhanden:** Aussenfühler, Kessel-Ist/-Soll, Modulation, beide Heizkreise (Status,
+  Vorlauf-Ist/-Soll, Raum-Soll, Mischer, Pumpe), Warmwasser (Ist, Soll, Ladepumpe, Status),
+  Betriebsstunden, Brennerstarts, Fehlercode, Abgastemperatur, Betriebswahl,
+  Regelstrategie, Normal- und Spar-Raumtemperatur.
+* **Nicht vorhanden (Wert bleibt 0):** Rücklauftemperatur, Pumpe Wärmeerzeuger, aktuelle
+  Leistung, Wärmemenge. Die Anlage hat **keinen Gas- oder Wärmezähler** am Gateway.
+* **Nicht bereitgestellt:** Heizkennlinie (30612, 30615, 30618), Vorlauf min/max (30687,
+  30690), Überhöhung (30684). Das Gateway bedient Adressen bis etwa 29437; die
+  Software-Version (32156) lässt sich per Modbus nicht lesen.
+* **Abweichungen von der Hoval-Liste:** Der Kessel-Sollwert (18724) kommt in Zehntelgrad.
+  „Kein Fehler“ ist 65535 (nicht 0).
+* Das Gateway antwortet in rund 70 ms.
 
 ## 1. Gateway vorbereiten
 
 * Modbus TCP am TTE-GW aktivieren (Bedienteil: *Service → TTE-GW → Modbus → Einstellungen*,
   Port 502), siehe Hoval-Anleitung „TopTronic E Gateway-Modul, Inbetriebnahme Modbus“.
-  Gateway-Software ≥ V2.38 (dafür gilt die verwendete Datenpunktliste V2-11-12).
 * Dem Gateway im Router eine **feste IP-Adresse** geben (DHCP-Reservierung).
+* Home Assistant muss das Gateway erreichen (bei getrennten Netzen: Firewall-Regel für
+  Port 502 nur vom Pi aus). Nur **ein** Gerät soll das Gateway per Modbus abfragen.
 
 ## 2. Prüfen, was die Anlage liefert
 
-Auf einem Rechner im Heimnetz (oder im HA-Terminal-Add-on), nur Python 3 nötig:
+Auf einem Rechner, der das Gateway erreicht (z.B. im SSH-Add-on von Home Assistant), nur
+Python 3 nötig:
 
 ```bash
-python3 tools/hoval_probe.py <IP-des-Gateways> --json hoval_probe.json
+python3 tools/hoval_probe.py <IP-des-Gateways> --befund homeassistant/hoval_geprueft.json
 ```
 
-Das Skript liest 35 Messwerte und 13 Einstellungen **je einmal**, mit 1 s Pause dazwischen
-(knapp 1 Minute), nur Lesebefehle
-(Modbus-Funktion 03). Ergebnis pro Zeile: Wert oder „nicht vorhanden“ (Modbus-Exception 2).
-Plausibilität prüfen: Aussentemperatur, Kesseltemperatur und Warmwasser sollten zu den
-Anzeigen am Bedienteil passen.
+Das Skript liest 42 Messwerte und 18 Einstellungen **je einmal**, mit 1 s Pause dazwischen
+(gut eine Minute), nur Lesebefehle (Modbus-Funktion 03). Bleiben drei Anfragen
+hintereinander unbeantwortet, bricht es ab. Ergebnis pro Zeile: Wert, Fehler oder
+„wiederholt den vorherigen Wert“ (Adresse wird nicht bereitgestellt). Plausibilität prüfen:
+Aussen-, Kessel- und Warmwassertemperatur sollten zu den Anzeigen am Bedienteil passen.
 
 Fehlt ein Datenpunkt, den das Paket verwendet, den Sensor im Paket entfernen bzw. ersetzen:
 
 | fehlt | Folge / Ersatz |
 |---|---|
 | `19754` WW-Ladepumpe | keine Trennung Heizen/Warmwasser → `binary_sensor.hoval_heizbetrieb` = Brenner; im Sommer zählen Warmwasser-Tage als Heiztage |
-| `18726` Modulation | `1528` Brennerflamme (0/1) für „Brenner an“; Gasschätzung dann mit fester Durchschnittsmodulation |
+| `18726` Modulation | `1536` Leistung laut Automat; Gasschätzung sonst mit fester Durchschnittsmodulation |
 | `1573` Fehlercode | `27534` Sammelstörung oder `1534` Fehlercode Automat |
 | `1507`/`1518` Zähler | Sensoren weglassen; Laufzeiten kommen weiterhin aus HA (history_stats) |
 
-## 3. Paket in Home Assistant installieren
+## 3. Paket und Reiter installieren
 
-1. Datei `homeassistant/packages/hoval_tte.yaml` nach `/config/packages/hoval_tte.yaml`
-   kopieren (HA OS: Add-on „File editor“, „Studio Code Server“ oder „Samba share“
-   → `\\homeassistant\config`; oder im Terminal-Add-on):
-   ```bash
-   mkdir -p /config/packages /config/dashboards
-   curl -fsSL -o /config/packages/hoval_tte.yaml \
-     https://raw.githubusercontent.com/c2fel/sustainability-muttenz/main/homeassistant/packages/hoval_tte.yaml
-   curl -fsSL -o /config/dashboards/heizung.yaml \
-     https://raw.githubusercontent.com/c2fel/sustainability-muttenz/main/homeassistant/dashboards/heizung.yaml
-   ```
+Vorher eine HA-Sicherung anlegen (Einstellungen → System → Backups, oder
+`ha backups new --folders homeassistant`).
+
+1. `homeassistant/packages/hoval_tte.yaml` nach `/config/packages/hoval_tte.yaml` kopieren.
 2. In `/config/configuration.yaml` (falls noch nicht vorhanden):
    ```yaml
    homeassistant:
      packages: !include_dir_named packages
-   lovelace:
-     dashboards:
-       dashboard-heizung:
-         mode: yaml
-         title: Heizung
-         icon: mdi:radiator
-         show_in_sidebar: true
-         filename: dashboards/heizung.yaml
    ```
-3. In `/config/secrets.yaml`: `hoval_tte_host: 192.168.21.xx` (IP des Gateways).
-4. Entwicklerwerkzeuge → YAML → **Konfiguration prüfen** → Home Assistant **neu starten**.
-5. Kontrolle: Entwicklerwerkzeuge → Zustände → `hoval` filtern; nach 1–5 Minuten sind alle
-   Werte da (Zähler nach bis zu 15 Minuten).
+3. In `/config/secrets.yaml`: `hoval_tte_host: <IP des Gateways>`.
+4. Reiter in das bestehende Dashboard einfügen (die übrigen Reiter bleiben unverändert):
+   ```bash
+   python3 tools/ha_dashboard_view.py /config/.storage/lovelace.dashboard_heizung \
+       homeassistant/dashboards/gaskessel_view.yaml
+   ```
+   Alternative ohne Skript: Dashboard → Stift → ⋮ → „Raw-Konfigurationseditor“, den Inhalt
+   der Datei als weiteren Eintrag unter `views:` einfügen.
+5. `ha core check`, dann `ha core restart` (HA liest Dashboard-Dateien nur beim Start).
+6. Kontrolle: Entwicklerwerkzeuge → Zustände → `hoval` filtern. Nach etwa 30 Sekunden sind
+   alle Werte da (25 Abfragen im Sekundentakt).
+7. **Einmalig die Startwerte eintragen** (Reiter „Gaskessel“, Abschnitt „Einstellungen
+   Gasschätzung“), siehe nächster Abschnitt. Die Eingabefelder haben bewusst keine
+   Vorgabe in der Datei – so bleiben eingetragene Werte über Neustarts erhalten.
 
-Vor Schritt 1 eine HA-Sicherung anlegen (Einstellungen → System → Backups). Rückbau:
-Paketdatei löschen, Neustart.
+Rückbau: Paketdatei löschen, Reiter im Dashboard löschen, Neustart.
 
-## 4. Einstellungen und Kalibrierung (Dashboard, Abschnitt „Einstellungen“)
+## 4. Einstellungen und Kalibrierung
 
-| Einstellung | Wert |
+| Einstellung | Startwert |
 |---|---|
-| Nenn-Wärmebelastung | vom **Typenschild** des Kessels (kW, bezogen auf Hi), Vorgabe 20 kW ist nur ein Platzhalter |
-| Kalibrierfaktor | siehe unten, Start 1.00 |
+| Nenn-Wärmebelastung | vom **Typenschild** des Kessels (kW, bezogen auf Hi). 20 kW ist nur ein Platzhalter – bis der richtige Wert eingetragen ist, sind alle kWh-Werte unbrauchbar |
+| Kalibrierfaktor | 1.00, danach siehe unten |
 | Hs/Hi | 1.108 (Erdgas) |
-| Brennwert | laut Gasrechnung, Vorgabe 11.2 kWh/m³ |
-| Gaspreis | Rp./kWh laut Gasrechnung (0 = Kosten nicht anzeigen) |
-| Heiztag ab | Mindest-Heizbetrieb pro Tag, Vorgabe 30 min |
+| Brennwert | laut Gasrechnung, sonst 11.2 kWh/m³ |
+| Gaspreis | Rp./kWh laut Gasrechnung (0 = keine Kosten anzeigen) |
+| Heiztag ab | 30 min Heizbetrieb pro Tag |
+| Verbrauch dieses Jahr vor Aufzeichnungsbeginn | kWh laut Gaszähler oder Rechnung (siehe „Gas dieses Jahr“) |
 
 **Kalibrierung mit dem Gaszähler:** Zählerstand notieren, nach 1–2 Wochen erneut ablesen.
 Gemessene kWh (m³ × Brennwert) durch die geschätzten kWh im Dashboard für denselben Zeitraum
 teilen → Kalibrierfaktor eintragen. Nach einem Monat wiederholen.
+
+Die Jahreszähler „Heiztage“ und „Heizgradtage“ zeigen nach der Installation „unbekannt“, bis
+der erste Tag gezählt ist. Wer sofort 0 sehen will: Entwicklerwerkzeuge → Aktionen →
+`utility_meter.calibrate` mit Wert 0.
+
+## Gas dieses Jahr
+
+Die Kachel **„Gas dieses Jahr (Schätzung)“** (`sensor.hoval_gas_jahr_gesamt`) zeigt die kWh
+im laufenden Kalenderjahr:
+
+    aufgezeichnete Schätzung seit Beginn der Aufzeichnung bzw. seit 1. Januar
+    + eingetragener Verbrauch vor Aufzeichnungsbeginn
+
+Home Assistant kann erst ab der Installation mitzählen; die Zähler des Kessels
+(Betriebsstunden, Starts) sind Lebensdauer-Summen und sagen nichts über einzelne Jahre. Für
+das Jahr der Installation trägt man darum den bisherigen Verbrauch von Hand ein. Am
+1. Januar setzt eine Automation dieses Feld auf 0, und der Jahreszähler beginnt neu. m³ und
+Kosten rechnen mit der Summe; „Gas pro Heizgradtag“ nur mit dem aufgezeichneten Teil.
 
 ## Definitionen
 
 * **Brenner an:** Modulation > 0 %.
 * **Heizbetrieb:** Brenner an und Warmwasser-Ladepumpe aus (Brenner, der nur Warmwasser
   lädt, zählt nicht als Heizen).
-* **Heiztag:** Tag mit Heizbetrieb ≥ Schwelle (Vorgabe 30 min), gezählt um 23:59.
+* **Heiztag:** Tag mit Heizbetrieb ≥ Schwelle (Startwert 30 min), gezählt um 23:59.
 * **Heizgradtage HGT 20/12** (SIA 381/3): an Tagen mit Tagesmittel < 12 °C wird
   20 °C − Tagesmittel addiert. Tagesmittel = 24-h-Mittel des Aussenfühlers um 23:59
   (Näherung; der Fühler am Gebäude kann von MeteoSchweiz abweichen).
 * **Gasverbrauch (Schätzung):** Gasleistung ≈ Nenn-Wärmebelastung × Modulation × Hs/Hi ×
   Kalibrierfaktor, über die Zeit aufsummiert. Annahme: Modulation proportional zur
   Belastung. Ohne Kalibrierung ist eine Abweichung von ±20 % realistisch.
-* **Gas pro Heizgradtag (kWh/Kd):** Jahresverbrauch ÷ Heizgradtage – vergleicht Jahre
-  unabhängig vom Wetter (z.B. Wirkung einer neuen Heizkurve oder Dämmung).
-* **Daten ab Inbetriebnahme:** Frühere Jahre lassen sich nicht rekonstruieren (die
-  Betriebsstunden- und Startzähler des Kessels sind Lebensdauer-Summen).
+* **Gas pro Heizgradtag (kWh/Kd):** Verbrauch ÷ Heizgradtage – vergleicht Jahre unabhängig
+  vom Wetter (z.B. Wirkung einer anderen Raumtemperatur oder einer Dämmung).
 
 ## Modbus-Last
 
@@ -122,18 +162,19 @@ gestaffelt und wenig ab:
 
 | Intervall | Datenpunkte | Anfragen/Minute |
 |---|---|---:|
-| 60 s | Modulation, Kessel-Ist, WW-Ladepumpe | 3 |
-| 120 s | Vorlauf HK1, Warmwasser-Ist | 1 |
-| 300 s | Aussen, Kessel-Soll, Vorlauf-Soll, WW-Soll, Status HK1, Status WW | 1.2 |
-| 900 s | Betriebsstunden, Brennerstarts, Fehlercode | 0.2 |
-| | **Total** | **≈ 5.4** |
+| 60 s | Modulation, WW-Ladepumpe | 2.0 |
+| 120 s | Kessel-Ist, Vorlauf HK1, Vorlauf HK2, Warmwasser-Ist | 2.0 |
+| 300 s | Aussen, Kessel-Soll, Vorlauf-Soll HK1/HK2, Status HK1/HK2/Warmwasser | 1.4 |
+| 900 s | Betriebsstunden, Brennerstarts, Fehlercode, Warmwasser-Soll, Raum-Soll HK1/HK2 | 0.4 |
+| 3600 s | Raumtemperatur normal/spar HK1/HK2, Betriebswahl HK1/HK2 | 0.1 |
+| | **Total** | **≈ 5.9** |
 
-Zusätzlich mindestens 500 ms Pause zwischen zwei Anfragen (`message_wait_milliseconds`),
-eine einzige TCP-Verbindung, HA fragt nacheinander ab (nicht parallel). Gemessen im Test
-gegen das simulierte Gateway: 5.9 Anfragen/Minute, kleinster Abstand 0.5 s, nur
-Funktionscode 03. Bei Erweiterungen: keine Live-Werte schneller als 30 s, Zähler und
+Dazu mindestens 1 s Pause zwischen zwei Anfragen (`message_wait_milliseconds: 1000`), eine
+einzige TCP-Verbindung, HA fragt nacheinander ab (nicht parallel). Gemessen an der Anlage:
+beim Start von Home Assistant 25 Abfragen in 26 Sekunden, je eine pro 1.07 s; danach die
+Intervalle der Tabelle. Bei Erweiterungen: keine Live-Werte schneller als 60 s, Zähler und
 Sollwerte ≥ 5 min. Der Test `tests/test_hoval_probe.py` stellt sicher, dass das Paket nicht
-schreibt und unter 8 Anfragen/Minute bleibt.
+schreibt, nur geprüfte Adressen liest und bei höchstens 6 Anfragen/Minute bleibt.
 
 ## Verwendete Register
 
@@ -146,91 +187,93 @@ High-Wort an der Adresse, Low-Wort an Adresse + 1.
 |---:|---|---|---|
 | 1477 | AF1 Aussenfühler 1 | S16 | 0.1 °C |
 | 18726 | Modulation | U8 | % |
-| 18725 | Wärmeerzeuger-Ist | S16 | 0.1 °C |
-| 18724 | Wärmeerzeuger-Soll | S16 | 1 °C |
+| 18725 / 18724 | Wärmeerzeuger-Ist / -Soll | S16 | 0.1 °C |
 | 19754 | SLP Warmwasser-Ladepumpe | U8 | 0 = aus |
 | 1513 / 19562 | Vorlauf-Ist / Vorlauf-Soll Heizkreis 1 | S16 | 0.1 °C |
+| 1514 / 19563 | Vorlauf-Ist / Vorlauf-Soll Heizkreis 2 | S16 | 0.1 °C |
 | 1500 / 1499 | Warmwasser-Ist SF / Warmwasser-Soll | S16 | 0.1 °C |
-| 1501 | Status Heizkreisregelung HK1 (0 Abgeschaltet, 1 Normal, 2 Komfort, 3 Spar, 4 Frost, …) | U8 | Liste |
+| 1501 / 1502 | Status Heizkreisregelung HK1 / HK2 (0 Abgeschaltet, 1 Normal, 2 Komfort, 3 Spar, 4 Frost, …) | U8 | Liste |
 | 1504 | Status Warmwasserregelung (0 Abgeschaltet, 1 Normal Laden, …) | U8 | Liste |
 | 1507–1508 | Betriebsstunden Wärmeerzeuger | U32 | h |
 | 1518–1519 | Schaltzyklen Wärmeerzeuger (Brennerstarts) | U32 | – |
-| 1573 | Aktiver Fehler 1, Fehlercode | U16 | 0 = kein Fehler |
+| 1573 | Aktiver Fehler 1, Fehlercode | U16 | 0 oder 65535 = kein Fehler |
+| 1493 / 1494 | Raum-Soll HK1 / HK2, aktuell wirksam | S16 | 0.1 °C |
+| 1481 / 1482 | Normal- / Spar-Raumtemperatur HK1 (Einstellung) | S16 | 0.1 °C |
+| 1483 / 1484 | Normal- / Spar-Raumtemperatur HK2 (Einstellung) | S16 | 0.1 °C |
+| 1478 / 1479 | Betriebswahl HK1 / HK2 (0 Standby, 1 Woche 1, 2 Woche 2, 4 Konstant, 5 Spar, 7 Hand) | U8 | Liste |
 
-Weitere Kandidaten (im Prüfskript enthalten, im Paket noch nicht aktiv): Abgastemperatur
-`1526`, Rücklauf `18742`/`1535`, aktuelle Leistung Heizen `18731`, Wärmemenge Heizen `1505`,
-Brennerflamme `1528`.
-
-## Weitere Ideen
-
-1. **Gaszähler direkt messen** (Impulsausgang/Reed-Kontakt am Gaszähler, z.B. mit ESPHome):
-   echte statt geschätzte Werte und Einbindung ins HA-Energie-Dashboard.
-2. **Brennwertnutzung:** Rücklauftemperatur < ca. 55 °C heisst, der Kessel kondensiert
-   (effizienter). Anteil der Brennerzeit mit Rücklauf < 55 °C anzeigen (braucht `18742`).
-3. **Heizkurven-Check:** Vorlauf gegen Aussentemperatur auftragen; zu hohe Vorlauftemperaturen
-   zeigen Sparpotenzial.
-4. **Taktung:** viele Starts mit kurzer Laufzeit (< 10 min) deuten auf einen zu gross
-   eingestellten Kessel oder eine zu kleine Wärmeabnahme hin (Daten dafür sind schon da).
-5. **Sommerbetrieb:** Gas an Tagen ohne Heizbetrieb = Warmwasser-Grundlast; zeigt, was die
-   Warmwasserbereitung kostet.
-6. **Störung aufs Handy:** die Benachrichtigung von „persistent_notification“ auf die
-   HA-Companion-App umstellen.
-7. **Abgastemperatur-Trend** (falls `1526` verfügbar): steigende Werte zeigen Wartungsbedarf.
+Geprüft, im Paket noch nicht aktiv: Abgastemperatur `1526`, Leistung laut Automat `1536`,
+Mischer `19658`/`19659`, Heizkreispumpen `19706`/`19707`, Regelstrategie `27510`/`27511`,
+Konstant-Vorlauf `1490`/`1491`.
 
 ## Einstellungen lesen und ändern (Vorlauftemperatur)
 
-**Lesen** ist unbedenklich: `tools/hoval_probe.py` fragt neben den Messwerten auch die
-aktuellen Einstellungen von Heizkreis 1 ab (nur Funktionscode 03):
+**Was sich lesen lässt** (Stand 25.11.2026, beide Heizkreise gleich): Betriebswahl
+„Woche 1“, Regelstrategie „reine Witterungsführung“, Raumtemperatur normal 22 °C, spar
+16 °C, aktuell wirksamer Raum-Sollwert 23 °C. Der Regler berechnet daraus und aus der
+Aussentemperatur den Vorlauf-Sollwert (bei 8 °C aussen: 52 °C).
 
-| Register | Einstellung | Bereich laut Hoval-Liste |
-|---:|---|---|
-| 1478 | Betriebswahl HK1 (0 Standby, 1 Woche 1, 2 Woche 2, 4 Konstant, 5 Spar, 7 Hand) | Liste |
-| 27510 | Regelstrategie (0 Witterungsführung, 1 + Raumaufschaltung, 2 Raum, 3 Konstant, …) | 0–5 |
-| 1481 / 1482 | Normal- / Spar-Raumtemperatur | 10–30 / 5–20 °C |
-| 30612 | Heizkennlinie: Auslegepunkt Aussentemperatur | −30 … 5 °C |
-| 30615 | Heizkennlinie: Auslegepunkt Vorlauftemperatur | 10–110 °C |
-| 30618 | Heizkennlinie: Fusspunkt Vorlauftemperatur | 0–80 °C |
-| 30687 / 30690 | Vorlauf Minimal- / Maximaltemperatur | 0–80 / 10–110 °C |
-| 30684 | Überhöhung/Abschlag Vorlauf-Sollwert | −100 … 30 K |
-| 1490 | Vorlauf-Soll Konstantanforderung Heizen | 10–110 °C |
-| 19562 | aktueller Vorlauf-Sollwert (berechnet, nur lesbar) | – |
+**Die Heizkennlinie selbst liefert das Gateway nicht** (Auslegepunkt, Fusspunkt, Vorlauf
+min/max). Über Modbus lässt sie sich darum weder anzeigen noch ändern. Zwei Wege bleiben:
 
-**Ändern** ist technisch möglich (alle oben sind in der Hoval-Liste als beschreibbar markiert;
-Modbus-Funktion 06) – mit diesen Punkten aus der Hoval-Anleitung zur Modbus-Integration:
+* **Kennlinie aus den Messwerten ablesen:** Home Assistant zeichnet Aussentemperatur und
+  Vorlauf-Sollwert auf. Nach einigen Wochen mit unterschiedlichem Wetter ergibt das Paar
+  die wirksame Kennlinie.
+* **Kennlinie verschieben statt ändern:** Die Kennlinie bezieht sich auf 20 °C Raum; ein
+  höherer oder tieferer Raum-Sollwert (1481–1484) hebt oder senkt den Vorlauf-Sollwert.
+  Das ist auch, was die Raumtemperatur-Einstellung am Bedienteil tut.
 
-* **Raum-Sollwert** (Hovals Fallbeispiel 1): 1478 auf 4 „Konstant/dauernder Normalbetrieb“,
-  dann 1481 schreiben. Die Heizkennlinie bezieht sich auf 20 °C Raum; ein höherer Raum-Sollwert
-  hebt den Vorlauf-Sollwert an. *Achtung:* Betriebswahl „Konstant“ schaltet das
-  Wochenprogramm (Nachtabsenkung) ab.
-* **Vorlauftemperatur direkt** (Fallbeispiel 2, 1490): funktioniert erst, nachdem der
-  **Hoval-Service vor Ort** die Grundeinstellungen gesetzt hat. 0 °C = Heizkreis aus.
-  Der Wert bleibt aktiv, auch wenn die Verbindung abbricht – fällt Home Assistant aus,
-  läuft die Heizung mit dem zuletzt geschriebenen festen Vorlauf weiter (keine
-  Witterungsführung).
-* **Heizkennlinie** (30612/30615/30618, Vorlauf min/max): entspricht den Einstellungen am
-  Bedienteil; Wochenprogramm und Witterungsführung bleiben erhalten. Für „wärmer/kühler“
-  der schonendste Weg.
+Für das **Ändern** gelten diese Punkte aus der Hoval-Anleitung zur Modbus-Integration. Ob
+das Gateway dieser Anlage Schreibbefehle annimmt, ist nicht getestet:
+
+* **Raumtemperatur normal/spar** (1481–1484): Wochenprogramm und Witterungsführung bleiben
+  erhalten. Für „wärmer/kühler“ der schonendste Weg.
+* **Betriebswahl** (1478/1479): „Konstant“ schaltet das Wochenprogramm (Nachtabsenkung) ab.
+* **Vorlauftemperatur direkt** (Konstantanforderung 1490/1491): funktioniert erst, nachdem
+  der Hoval-Service vor Ort die Grundeinstellungen gesetzt hat. Der Wert bleibt aktiv, auch
+  wenn die Verbindung abbricht – fällt Home Assistant aus, läuft die Heizung mit dem
+  zuletzt geschriebenen festen Vorlauf weiter (keine Witterungsführung).
 * Bedienteil und Modbus ändern denselben Datenpunkt – der zuletzt geschriebene Wert gilt und
   erscheint auch am Touchscreen.
 * Hoval verlangt für Modbus die Registrierung des Gateways in der HovalConnect-App.
 * Einstellungen nur bei Bedarf schreiben, nie zyklisch (Regler speichern Parameter dauerhaft).
 
-Empfohlenes Vorgehen: zuerst die aktuellen Werte lesen und einige Wochen zusammen mit dem
-Gasverbrauch aufzeichnen; Schreiben danach nur für einzelne, begrenzte Einstellungen
-(z.B. Fusspunkt ±3 K) über einen Knopf mit Bestätigung und Rücklese-Prüfung.
+Geplant als nächste Etappe: eine kleine Bedienung in Home Assistant für einzelne, begrenzte
+Einstellungen – mit Bestätigung, Rücklese-Prüfung und engen Grenzen.
+
+## Weitere Ideen
+
+1. **Gaszähler direkt messen** (Impulsausgang/Reed-Kontakt am Gaszähler, z.B. mit ESPHome):
+   echte statt geschätzte Werte und Einbindung ins HA-Energie-Dashboard.
+2. **Heizkurven-Check:** Vorlauf-Soll gegen Aussentemperatur auftragen; zu hohe
+   Vorlauftemperaturen zeigen Sparpotenzial.
+3. **Taktung:** viele Starts mit kurzer Laufzeit (< 10 min) deuten auf einen zu gross
+   eingestellten Kessel oder eine zu kleine Wärmeabnahme hin (Daten dafür sind schon da).
+4. **Sommerbetrieb:** Gas an Tagen ohne Heizbetrieb = Warmwasser-Grundlast; zeigt, was die
+   Warmwasserbereitung kostet.
+5. **Störung aufs Handy:** die Benachrichtigung von „persistent_notification“ auf die
+   HA-Companion-App umstellen.
+6. **Abgastemperatur-Trend** (`1526`): steigende Werte zeigen Wartungsbedarf.
 
 ## Was nicht Teil dieser Integration ist
 
 * **Schreiben** (Sollwerte, Betriebsarten, Smart-Grid-Steuerung) – bewusst weggelassen, siehe
   oben „Einstellungen lesen und ändern“.
-* **EVCC** bleibt unverändert: Ein Gaskessel lässt sich nicht sinnvoll über EVCC steuern;
-  EVCC bleibt für das Laden der Fahrzeuge zuständig.
+* **EVCC** bleibt unverändert. EVCC steuert die beiden Heizstäbe mit PV-Überschuss; der
+  Gaskessel wird nicht über EVCC geregelt.
 
-## Testprotokoll (22.11.2026)
+## Testprotokoll
 
-* Home Assistant 2026.2.3, `check_config`: keine Fehler.
-* Lauftest 7 Minuten gegen ein simuliertes TTE-GW (realistische Registerwerte): alle 40
-  Entitäten des Dashboards vorhanden; Gasleistung 20 kW × 40 % × 1.108 = 8.86 kW korrekt;
-  Gasverbrauch summiert; Tagesabschluss (Heiztag +1, Heizgradtage +22 bei −2 °C) und
-  Jahresarchiv mit vorgezogener Auslösezeit geprüft.
-* Noch offen: Test an der echten Anlage (Datenpunkte, U8-Werte der Ladepumpe, Plausibilität).
+**25.11.2026, an der Anlage (Home Assistant 2026.11.0):**
+
+* Prüflauf mit Gegenprobe: 54 von 60 Adressen liefern Werte, 6 werden nicht bereitgestellt.
+* `ha core check` ohne Fehler; nach dem Neustart alle 25 Modbus-Sensoren mit Werten, die
+  zum Prüflauf passen (Aussen 8.0 °C, Kessel-Soll 54.0 °C, 3763 Betriebsstunden,
+  2713 Starts, Fehlercode 65535 → keine Störung).
+* Kein Modbus-Fehler im HA-Protokoll. Einstellungen und Gaszähler überstehen einen Neustart.
+* Reiter „Gaskessel“ im Browser geprüft: alle Karten ohne Fehler; Statistik-Diagramme
+  füllen sich ab der ersten vollen Stunde.
+
+**22.11.2026, gegen ein simuliertes Gateway (Home Assistant 2026.2.3):** Gasleistung
+20 kW × 40 % × 1.108 = 8.86 kW korrekt; Gasverbrauch summiert; Tagesabschluss (Heiztag +1,
+Heizgradtage +22 bei −2 °C) und Jahresarchiv mit vorgezogener Auslösezeit geprüft.

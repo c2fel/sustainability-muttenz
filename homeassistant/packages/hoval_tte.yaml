@@ -2,23 +2,27 @@
 # Hoval TopTronic E Gateway (TTE-GW) – Gaskessel in Home Assistant (nur lesen)
 #
 # Quelle der Register: offizielle Hoval-Datenpunktliste "Modbus datapoints list"
-# V2-11-12 (TTE-GW-Software >= V2.38), WEZ-Basismodul Unit 1.
+# V2-11-12, WEZ-Basismodul Unit 1.
 # https://cdn.hoval.com/toptronice-gateway-modbus-datapoints_hybris_original.xlsx
+# Verwendet werden nur Adressen, die an der Anlage geprüft sind:
+# homeassistant/hoval_geprueft.json (erzeugt mit tools/hoval_probe.py --befund).
+# Das Gateway meldet unbekannte Adressen nicht als Fehler, sondern wiederholt den zuletzt
+# gelieferten Wert – neue Adressen deshalb immer zuerst mit dem Prüfskript testen.
 #
-# Modbus-Last (Gateway übersetzt jede Anfrage auf den CAN-Bus):
-#   alle 60 s : Modulation, Kessel-Ist, WW-Ladepumpe             3 Anfragen/min
-#   alle 120 s: Vorlauf HK1, Warmwasser-Ist                       1 Anfrage/min
-#   alle 300 s: Aussen, Kessel-Soll, Vorlauf-Soll, Status HK/WW,
-#               WW-Soll                                           1.2 Anfragen/min
-#   alle 900 s: Betriebsstunden, Schaltzyklen, Fehlercode         0.2 Anfragen/min
-#   Total ≈ 5.4 Anfragen/Minute (≈ 1 Anfrage alle 11 s), mind. 500 ms Pause dazwischen.
-#   Es wird NIE geschrieben (keine Schreib-Entities, keine modbus.write_register).
+# Modbus-Last (das Gateway übersetzt jede Anfrage auf den CAN-Bus der Heizung):
+#   alle   60 s: Modulation, WW-Ladepumpe                              2.0 Anfragen/min
+#   alle  120 s: Kessel-Ist, Vorlauf HK1, Vorlauf HK2, Warmwasser      2.0
+#   alle  300 s: Aussen, Kessel-Soll, Vorlauf-Soll HK1/HK2,
+#                Status HK1/HK2/Warmwasser                             1.4
+#   alle  900 s: Betriebsstunden, Brennerstarts, Fehlercode,
+#                Warmwasser-Soll, Raum-Soll HK1/HK2                    0.4
+#   alle 3600 s: Einstellungen (Raum normal/spar, Betriebswahl)        0.1
+#   Total ≈ 5.9 Anfragen/Minute, mindestens 1 s Pause zwischen zwei Anfragen (wie im Prüflauf).
+#   Es wird NIE geschrieben (keine Schreib-Entities, keine Schreibbefehle).
 #
 # Voraussetzungen:
 #   - configuration.yaml:  homeassistant: packages: !include_dir_named packages
-#   - secrets.yaml:        hoval_tte_host: 192.168.x.y      (IP des TTE-GW)
-#   - Am Gateway: Service > TTE-GW > Modbus > Einstellungen: Modbus TCP aktiv (Port 502)
-#   - Vorher tools/hoval_probe.py laufen lassen: zeigt, welche Datenpunkte die Anlage liefert.
+#   - secrets.yaml:        hoval_tte_host: <IP des TTE-GW>
 #   Doku: docs/heizung-hoval.md
 # =============================================================================
 
@@ -29,7 +33,7 @@ modbus:
     port: 502
     timeout: 5
     delay: 1                         # s Wartezeit nach dem Verbindungsaufbau
-    message_wait_milliseconds: 500   # Pause zwischen zwei Anfragen (auch beim HA-Start)
+    message_wait_milliseconds: 1000  # Pause zwischen zwei Anfragen (auch beim HA-Start)
     sensors:
       # ---------------------------------------------------------------- 60 s
       - name: Hoval Modulation
@@ -41,6 +45,15 @@ modbus:
         unit_of_measurement: "%"
         state_class: measurement
         scan_interval: 60
+      - name: Hoval Warmwasser-Ladepumpe
+        unique_id: hoval_ww_ladepumpe
+        device_address: 1
+        address: 19754               # SLP Warmwasser-Ladepumpe (U8, 0 = aus)
+        input_type: holding
+        data_type: uint16
+        state_class: measurement
+        scan_interval: 60
+      # --------------------------------------------------------------- 120 s
       - name: Hoval Kesseltemperatur
         unique_id: hoval_kessel_ist
         device_address: 1
@@ -52,20 +65,23 @@ modbus:
         unit_of_measurement: "°C"
         device_class: temperature
         state_class: measurement
-        scan_interval: 60
-      - name: Hoval Warmwasser-Ladepumpe
-        unique_id: hoval_ww_ladepumpe
-        device_address: 1
-        address: 19754               # SLP Warmwasser-Ladepumpe (U8, 0 = aus)
-        input_type: holding
-        data_type: uint16
-        state_class: measurement
-        scan_interval: 60
-      # --------------------------------------------------------------- 120 s
+        scan_interval: 120
       - name: Hoval Vorlauf HK1
         unique_id: hoval_vorlauf_hk1_ist
         device_address: 1
         address: 1513                # Heizkreis 1 – Vorlauf-Ist (S16, 0.1 °C)
+        input_type: holding
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        scan_interval: 120
+      - name: Hoval Vorlauf HK2
+        unique_id: hoval_vorlauf_hk2_ist
+        device_address: 1
+        address: 1514                # Heizkreis 2 – Vorlauf-Ist (S16, 0.1 °C)
         input_type: holding
         data_type: int16
         scale: 0.1
@@ -102,9 +118,11 @@ modbus:
       - name: Hoval Kessel-Soll
         unique_id: hoval_kessel_soll
         device_address: 1
-        address: 18724               # Wärmeerzeuger-Soll (S16, 1 °C)
+        address: 18724               # Wärmeerzeuger-Soll (S16; Anlage liefert 0.1 °C)
         input_type: holding
         data_type: int16
+        scale: 0.1
+        precision: 1
         unit_of_measurement: "°C"
         device_class: temperature
         state_class: measurement
@@ -121,10 +139,10 @@ modbus:
         device_class: temperature
         state_class: measurement
         scan_interval: 300
-      - name: Hoval Warmwasser-Soll
-        unique_id: hoval_warmwasser_soll
+      - name: Hoval Vorlauf-Soll HK2
+        unique_id: hoval_vorlauf_hk2_soll
         device_address: 1
-        address: 1499                # Warmwasser-Soll (S16, 0.1 °C)
+        address: 19563               # Heizkreis 2 – Vorlauf-Soll (S16, 0.1 °C)
         input_type: holding
         data_type: int16
         scale: 0.1
@@ -137,6 +155,13 @@ modbus:
         unique_id: hoval_status_hk1_code
         device_address: 1
         address: 1501                # Status Heizkreisregelung HK1 (U8, Liste)
+        input_type: holding
+        data_type: uint16
+        scan_interval: 300
+      - name: Hoval Status HK2 Code
+        unique_id: hoval_status_hk2_code
+        device_address: 1
+        address: 1502                # Status Heizkreisregelung HK2 (U8, Liste)
         input_type: holding
         data_type: uint16
         scan_interval: 300
@@ -170,21 +195,117 @@ modbus:
       - name: Hoval Fehlercode
         unique_id: hoval_fehlercode
         device_address: 1
-        address: 1573                # Aktiver Fehler 1 – error_code (U16, 0 = kein Fehler)
+        address: 1573                # Aktiver Fehler 1 – error_code (U16; 0 oder 65535 = keiner)
         input_type: holding
         data_type: uint16
         scan_interval: 900
+      - name: Hoval Warmwasser-Soll
+        unique_id: hoval_warmwasser_soll
+        device_address: 1
+        address: 1499                # Warmwasser-Soll (S16, 0.1 °C)
+        input_type: holding
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        scan_interval: 900
+      - name: Hoval Raum-Soll HK1
+        unique_id: hoval_raum_soll_hk1
+        device_address: 1
+        address: 1493                # Heizkreis 1 – Raum-Soll, aktuell wirksam (S16, 0.1 °C)
+        input_type: holding
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        scan_interval: 900
+      - name: Hoval Raum-Soll HK2
+        unique_id: hoval_raum_soll_hk2
+        device_address: 1
+        address: 1494                # Heizkreis 2 – Raum-Soll, aktuell wirksam (S16, 0.1 °C)
+        input_type: holding
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        scan_interval: 900
+      # -------------------------------------------------------------- 3600 s
+      # Einstellungen des Reglers (nur gelesen; ändern sich selten)
+      - name: Hoval Raumtemperatur normal HK1
+        unique_id: hoval_raum_normal_hk1
+        device_address: 1
+        address: 1481                # Normal-Raumtemperatur Heizbetrieb HK1 (S16, 0.1 °C)
+        input_type: holding
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        unit_of_measurement: "°C"
+        device_class: temperature
+        scan_interval: 3600
+      - name: Hoval Raumtemperatur spar HK1
+        unique_id: hoval_raum_spar_hk1
+        device_address: 1
+        address: 1482                # Spar-Raumtemperatur Heizbetrieb HK1 (S16, 0.1 °C)
+        input_type: holding
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        unit_of_measurement: "°C"
+        device_class: temperature
+        scan_interval: 3600
+      - name: Hoval Raumtemperatur normal HK2
+        unique_id: hoval_raum_normal_hk2
+        device_address: 1
+        address: 1483                # Normal-Raumtemperatur Heizbetrieb HK2 (S16, 0.1 °C)
+        input_type: holding
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        unit_of_measurement: "°C"
+        device_class: temperature
+        scan_interval: 3600
+      - name: Hoval Raumtemperatur spar HK2
+        unique_id: hoval_raum_spar_hk2
+        device_address: 1
+        address: 1484                # Spar-Raumtemperatur Heizbetrieb HK2 (S16, 0.1 °C)
+        input_type: holding
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        unit_of_measurement: "°C"
+        device_class: temperature
+        scan_interval: 3600
+      - name: Hoval Betriebswahl HK1 Code
+        unique_id: hoval_betriebswahl_hk1_code
+        device_address: 1
+        address: 1478                # Betriebswahl Heizung HK1 (Liste)
+        input_type: holding
+        data_type: uint16
+        scan_interval: 3600
+      - name: Hoval Betriebswahl HK2 Code
+        unique_id: hoval_betriebswahl_hk2_code
+        device_address: 1
+        address: 1479                # Betriebswahl Heizung HK2 (Liste)
+        input_type: holding
+        data_type: uint16
+        scan_interval: 3600
 
 # -----------------------------------------------------------------------------
-# Einstellungen (im Dashboard änderbar). Werte vom Typenschild des Kessels eintragen.
+# Einstellungen (im Dashboard änderbar). Bewusst ohne "initial": so bleiben die
+# Eingaben über HA-Neustarts erhalten. Startwerte: docs/heizung-hoval.md.
 # -----------------------------------------------------------------------------
 input_number:
   hoval_nennwaermebelastung_kw:
     name: Hoval Nenn-Wärmebelastung (Gas, Hi)
     min: 1
-    max: 200
+    max: 1000
     step: 0.1
-    initial: 20
     unit_of_measurement: kW
     mode: box
     icon: mdi:fire
@@ -193,7 +314,6 @@ input_number:
     min: 0.3
     max: 2
     step: 0.01
-    initial: 1
     mode: box
     icon: mdi:tune
   hoval_hs_hi_faktor:
@@ -201,14 +321,12 @@ input_number:
     min: 1
     max: 1.2
     step: 0.001
-    initial: 1.108
     mode: box
   hoval_brennwert_kwh_m3:
     name: Gas Brennwert Hs
     min: 9
     max: 13
     step: 0.01
-    initial: 11.2
     unit_of_measurement: kWh/m³
     mode: box
   hoval_gaspreis_rp_kwh:
@@ -216,7 +334,6 @@ input_number:
     min: 0
     max: 100
     step: 0.01
-    initial: 0
     unit_of_measurement: Rp./kWh
     mode: box
     icon: mdi:cash
@@ -225,9 +342,18 @@ input_number:
     min: 0
     max: 600
     step: 5
-    initial: 30
     unit_of_measurement: min
     mode: box
+  hoval_gas_jahr_startwert_kwh:
+    # Verbrauch im laufenden Jahr VOR Beginn der Aufzeichnung (laut Gaszähler/Rechnung).
+    # Wird am 1. Januar automatisch auf 0 gesetzt.
+    name: Gas dieses Jahr vor Aufzeichnungsbeginn
+    min: 0
+    max: 10000000
+    step: 1
+    unit_of_measurement: kWh
+    mode: box
+    icon: mdi:meter-gas
   hoval_heizgradtage_summe:
     # Speicher für die aufsummierten Heizgradtage (wird von der Automation erhöht)
     name: Hoval Heizgradtage Summe (Speicher)
@@ -259,7 +385,7 @@ template:
         availability: "{{ has_value('sensor.hoval_warmwasser_ladepumpe') }}"
       - name: Hoval Heizbetrieb
         unique_id: hoval_heizbetrieb
-        device_class: heat
+        device_class: running
         # Brenner läuft und lädt nicht gerade Warmwasser
         state: >
           {{ is_state('binary_sensor.hoval_brenner', 'on')
@@ -268,7 +394,8 @@ template:
       - name: Hoval Störung
         unique_id: hoval_stoerung
         device_class: problem
-        state: "{{ states('sensor.hoval_fehlercode') | int(0) > 0 }}"
+        # Das Gateway meldet "kein Fehler" als 65535 (oder 0)
+        state: "{{ states('sensor.hoval_fehlercode') | int(0) not in [0, 65535] }}"
         availability: "{{ has_value('sensor.hoval_fehlercode') }}"
 
     sensor:
@@ -284,6 +411,18 @@ template:
           {% set c = states('sensor.hoval_status_hk1_code') | int(-1) %}
           {{ t.get(c, 'Code ' ~ c) }}
         availability: "{{ has_value('sensor.hoval_status_hk1_code') }}"
+      - name: Hoval Status HK2
+        unique_id: hoval_status_hk2
+        icon: mdi:radiator
+        state: >
+          {% set t = {0: 'Abgeschaltet', 1: 'Normal Heizbetrieb', 2: 'Komfort Heizbetrieb',
+                      3: 'Spar Heizbetrieb', 4: 'Frostbetrieb', 5: 'Zwangsabnahme',
+                      6: 'Zwangsdrosselung', 7: 'Ferienbetrieb', 8: 'Partybetrieb',
+                      12: 'Störung', 13: 'Handbetrieb', 16: 'Austrocknung',
+                      23: 'Heizbetrieb extern/konstant', 26: 'Vorzugsbetrieb SmartGrid'} %}
+          {% set c = states('sensor.hoval_status_hk2_code') | int(-1) %}
+          {{ t.get(c, 'Code ' ~ c) }}
+        availability: "{{ has_value('sensor.hoval_status_hk2_code') }}"
       - name: Hoval Status Warmwasser
         unique_id: hoval_status_ww
         icon: mdi:water-boiler
@@ -295,6 +434,24 @@ template:
           {% set c = states('sensor.hoval_status_warmwasser_code') | int(-1) %}
           {{ t.get(c, 'Code ' ~ c) }}
         availability: "{{ has_value('sensor.hoval_status_warmwasser_code') }}"
+      - name: Hoval Betriebswahl HK1
+        unique_id: hoval_betriebswahl_hk1
+        icon: mdi:calendar-clock
+        state: >
+          {% set t = {0: 'Standby', 1: 'Woche 1', 2: 'Woche 2', 4: 'Konstant', 5: 'Sparbetrieb',
+                      7: 'Handbetrieb Heizen', 8: 'Handbetrieb Kühlen'} %}
+          {% set c = states('sensor.hoval_betriebswahl_hk1_code') | int(-1) %}
+          {{ t.get(c, 'Code ' ~ c) }}
+        availability: "{{ has_value('sensor.hoval_betriebswahl_hk1_code') }}"
+      - name: Hoval Betriebswahl HK2
+        unique_id: hoval_betriebswahl_hk2
+        icon: mdi:calendar-clock
+        state: >
+          {% set t = {0: 'Standby', 1: 'Woche 1', 2: 'Woche 2', 4: 'Konstant', 5: 'Sparbetrieb',
+                      7: 'Handbetrieb Heizen', 8: 'Handbetrieb Kühlen'} %}
+          {% set c = states('sensor.hoval_betriebswahl_hk2_code') | int(-1) %}
+          {{ t.get(c, 'Code ' ~ c) }}
+        availability: "{{ has_value('sensor.hoval_betriebswahl_hk2_code') }}"
       - name: Hoval Gasleistung geschätzt
         unique_id: hoval_gasleistung
         # Gas-Eingangsleistung (Hs) ≈ Nenn-Wärmebelastung × Modulation × Hs/Hi × Kalibrierung
@@ -305,7 +462,7 @@ template:
           {% if is_state('binary_sensor.hoval_brenner', 'on') %}
             {{ (states('input_number.hoval_nennwaermebelastung_kw') | float(0)
                 * states('sensor.hoval_modulation') | float(0) / 100
-                * states('input_number.hoval_hs_hi_faktor') | float(1)
+                * states('input_number.hoval_hs_hi_faktor') | float(1.108)
                 * states('input_number.hoval_kalibrierfaktor') | float(1)) | round(2) }}
           {% else %}0{% endif %}
         availability: "{{ has_value('sensor.hoval_modulation') }}"
@@ -321,6 +478,15 @@ template:
         unit_of_measurement: Kd
         state_class: total_increasing
         state: "{{ states('input_number.hoval_heizgradtage_summe') | float(0) | round(1) }}"
+      - name: Hoval Gas Jahr gesamt
+        unique_id: hoval_gas_jahr_gesamt
+        # Kalenderjahr: aufgezeichnete Schätzung + eingetragener Verbrauch vor Aufzeichnungsbeginn
+        unit_of_measurement: kWh
+        icon: mdi:meter-gas
+        state: >
+          {{ (states('sensor.hoval_gas_jahr') | float(0)
+              + states('input_number.hoval_gas_jahr_startwert_kwh') | float(0)) | round(0) }}
+        availability: "{{ has_value('sensor.hoval_gas_jahr') }}"
       - name: Hoval Gas heute Kosten
         unique_id: hoval_gas_heute_kosten
         unit_of_measurement: CHF
@@ -334,20 +500,20 @@ template:
         unit_of_measurement: CHF
         icon: mdi:cash
         state: >
-          {{ (states('sensor.hoval_gas_jahr') | float(0)
+          {{ (states('sensor.hoval_gas_jahr_gesamt') | float(0)
               * states('input_number.hoval_gaspreis_rp_kwh') | float(0) / 100) | round(0) }}
-        availability: "{{ has_value('sensor.hoval_gas_jahr') }}"
+        availability: "{{ has_value('sensor.hoval_gas_jahr_gesamt') }}"
       - name: Hoval Gas Jahr m³
         unique_id: hoval_gas_jahr_m3
         unit_of_measurement: m³
         icon: mdi:meter-gas
         state: >
-          {{ (states('sensor.hoval_gas_jahr') | float(0)
+          {{ (states('sensor.hoval_gas_jahr_gesamt') | float(0)
               / states('input_number.hoval_brennwert_kwh_m3') | float(11.2)) | round(0) }}
-        availability: "{{ has_value('sensor.hoval_gas_jahr') }}"
+        availability: "{{ has_value('sensor.hoval_gas_jahr_gesamt') }}"
       - name: Hoval Gas pro Heizgradtag
         unique_id: hoval_gas_pro_hgt
-        # witterungsbereinigter Verbrauch dieses Jahres (kWh pro Kelvin-Tag)
+        # witterungsbereinigt, nur aus dem aufgezeichneten Zeitraum (ohne Startwert)
         unit_of_measurement: kWh/Kd
         icon: mdi:chart-bell-curve
         state: >
@@ -381,7 +547,8 @@ template:
                           and this.attributes.jahre is defined else {}) %}
             {% set neu = {(now().year | string): {
                  'heiztage': states('sensor.hoval_heiztage_jahr') | int(0),
-                 'gas_kwh': states('sensor.hoval_gas_jahr') | float(0) | round(0),
+                 'gas_kwh': states('sensor.hoval_gas_jahr_gesamt') | float(0) | round(0),
+                 'gas_kwh_aufgezeichnet': states('sensor.hoval_gas_jahr') | float(0) | round(0),
                  'heizgradtage': states('sensor.hoval_heizgradtage_jahr') | float(0) | round(0),
                  'brennerstunden': states('sensor.hoval_brennerlaufzeit_jahr') | float(0) | round(0)}} %}
             {{ dict(alt, **neu) }}
@@ -506,6 +673,23 @@ automation:
               value: >
                 {{ (states('input_number.hoval_heizgradtage_summe') | float(0)
                     + 20 - states('sensor.hoval_aussentemperatur_24h_mittel') | float(0)) | round(1) }}
+    mode: single
+
+  - id: hoval_jahreswechsel
+    alias: "Hoval: Jahreswechsel (Gas-Startwert zurücksetzen)"
+    description: Am 1. Januar zählt das neue Jahr vollständig aus der Aufzeichnung.
+    triggers:
+      - trigger: time
+        at: "00:00:10"
+    conditions:
+      - condition: template
+        value_template: "{{ now().month == 1 and now().day == 1 }}"
+    actions:
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.hoval_gas_jahr_startwert_kwh
+        data:
+          value: 0
     mode: single
 
   - id: hoval_stoerung_melden
