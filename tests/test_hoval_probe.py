@@ -61,9 +61,14 @@ class ProbeTest(unittest.TestCase):
         self.assertEqual(set(gw.functions), {3})  # nur lesen
 
     def test_register_list_is_unique_and_read_only(self):
-        regs = [r[0] for r in probe.REGISTERS]
+        regs = [r[0] for r in probe.REGISTERS + probe.CONFIG_REGISTERS]
         self.assertEqual(len(regs), len(set(regs)))
-        self.assertLessEqual(len(regs), 40)
+        self.assertLessEqual(len(regs), 60)  # ein Durchlauf < 1 min bei 1 s Pause
+
+    def test_s8_decoding(self):
+        self.assertEqual(probe.decode([0xFFF4], "S8", 0)[0], -12)  # vorzeichenerweitert
+        self.assertEqual(probe.decode([0x00F4], "S8", 0)[0], -12)  # nur Low-Byte
+        self.assertEqual(probe.decode([5], "S8", 0)[0], 5)
 
 
 

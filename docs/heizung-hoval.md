@@ -35,7 +35,8 @@ Auf einem Rechner im Heimnetz (oder im HA-Terminal-Add-on), nur Python 3 nötig:
 python3 tools/hoval_probe.py <IP-des-Gateways> --json hoval_probe.json
 ```
 
-Das Skript liest 35 Datenpunkte **je einmal**, mit 1 s Pause dazwischen, nur Lesebefehle
+Das Skript liest 35 Messwerte und 13 Einstellungen **je einmal**, mit 1 s Pause dazwischen
+(knapp 1 Minute), nur Lesebefehle
 (Modbus-Funktion 03). Ergebnis pro Zeile: Wert oder „nicht vorhanden“ (Modbus-Exception 2).
 Plausibilität prüfen: Aussentemperatur, Kesseltemperatur und Warmwasser sollten zu den
 Anzeigen am Bedienteil passen.
@@ -176,10 +177,52 @@ Brennerflamme `1528`.
    HA-Companion-App umstellen.
 7. **Abgastemperatur-Trend** (falls `1526` verfügbar): steigende Werte zeigen Wartungsbedarf.
 
+## Einstellungen lesen und ändern (Vorlauftemperatur)
+
+**Lesen** ist unbedenklich: `tools/hoval_probe.py` fragt neben den Messwerten auch die
+aktuellen Einstellungen von Heizkreis 1 ab (nur Funktionscode 03):
+
+| Register | Einstellung | Bereich laut Hoval-Liste |
+|---:|---|---|
+| 1478 | Betriebswahl HK1 (0 Standby, 1 Woche 1, 2 Woche 2, 4 Konstant, 5 Spar, 7 Hand) | Liste |
+| 27510 | Regelstrategie (0 Witterungsführung, 1 + Raumaufschaltung, 2 Raum, 3 Konstant, …) | 0–5 |
+| 1481 / 1482 | Normal- / Spar-Raumtemperatur | 10–30 / 5–20 °C |
+| 30612 | Heizkennlinie: Auslegepunkt Aussentemperatur | −30 … 5 °C |
+| 30615 | Heizkennlinie: Auslegepunkt Vorlauftemperatur | 10–110 °C |
+| 30618 | Heizkennlinie: Fusspunkt Vorlauftemperatur | 0–80 °C |
+| 30687 / 30690 | Vorlauf Minimal- / Maximaltemperatur | 0–80 / 10–110 °C |
+| 30684 | Überhöhung/Abschlag Vorlauf-Sollwert | −100 … 30 K |
+| 1490 | Vorlauf-Soll Konstantanforderung Heizen | 10–110 °C |
+| 19562 | aktueller Vorlauf-Sollwert (berechnet, nur lesbar) | – |
+
+**Ändern** ist technisch möglich (alle oben sind in der Hoval-Liste als beschreibbar markiert;
+Modbus-Funktion 06) – mit diesen Punkten aus der Hoval-Anleitung zur Modbus-Integration:
+
+* **Raum-Sollwert** (Hovals Fallbeispiel 1): 1478 auf 4 „Konstant/dauernder Normalbetrieb“,
+  dann 1481 schreiben. Die Heizkennlinie bezieht sich auf 20 °C Raum; ein höherer Raum-Sollwert
+  hebt den Vorlauf-Sollwert an. *Achtung:* Betriebswahl „Konstant“ schaltet das
+  Wochenprogramm (Nachtabsenkung) ab.
+* **Vorlauftemperatur direkt** (Fallbeispiel 2, 1490): funktioniert erst, nachdem der
+  **Hoval-Service vor Ort** die Grundeinstellungen gesetzt hat. 0 °C = Heizkreis aus.
+  Der Wert bleibt aktiv, auch wenn die Verbindung abbricht – fällt Home Assistant aus,
+  läuft die Heizung mit dem zuletzt geschriebenen festen Vorlauf weiter (keine
+  Witterungsführung).
+* **Heizkennlinie** (30612/30615/30618, Vorlauf min/max): entspricht den Einstellungen am
+  Bedienteil; Wochenprogramm und Witterungsführung bleiben erhalten. Für „wärmer/kühler“
+  der schonendste Weg.
+* Bedienteil und Modbus ändern denselben Datenpunkt – der zuletzt geschriebene Wert gilt und
+  erscheint auch am Touchscreen.
+* Hoval verlangt für Modbus die Registrierung des Gateways in der HovalConnect-App.
+* Einstellungen nur bei Bedarf schreiben, nie zyklisch (Regler speichern Parameter dauerhaft).
+
+Empfohlenes Vorgehen: zuerst die aktuellen Werte lesen und einige Wochen zusammen mit dem
+Gasverbrauch aufzeichnen; Schreiben danach nur für einzelne, begrenzte Einstellungen
+(z.B. Fusspunkt ±3 K) über einen Knopf mit Bestätigung und Rücklese-Prüfung.
+
 ## Was nicht Teil dieser Integration ist
 
-* **Schreiben** (Sollwerte, Betriebsarten, Smart-Grid-Steuerung) – bewusst weggelassen; falls
-  gewünscht später einzeln und mit Rücklese-Prüfung.
+* **Schreiben** (Sollwerte, Betriebsarten, Smart-Grid-Steuerung) – bewusst weggelassen, siehe
+  oben „Einstellungen lesen und ändern“.
 * **EVCC** bleibt unverändert: Ein Gaskessel lässt sich nicht sinnvoll über EVCC steuern;
   EVCC bleibt für das Laden der Fahrzeuge zuständig.
 
