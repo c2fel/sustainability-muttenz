@@ -113,6 +113,15 @@ Vorher eine HA-Sicherung anlegen (Einstellungen → System → Backups, oder
    Gasschätzung“), siehe nächster Abschnitt. Die Eingabefelder haben bewusst keine
    Vorgabe in der Datei – so bleiben eingetragene Werte über Neustarts erhalten.
 
+Die Jahreszähler „Heiztage“ und „Heizgradtage“ zeigen nach der Installation „unbekannt“, bis
+um 23:59 der erste Tag gezählt ist. So lassen und **nicht** vorher mit
+`utility_meter.calibrate` auf 0 setzen: Ein Verbrauchszähler übernimmt seine Einheit erst mit
+der ersten Änderung seiner Quelle. Steht er vorher auf 0, beginnt die Langzeitstatistik ohne
+Einheit, und nach dem ersten gezählten Tag meldet Home Assistant je Zähler eine Reparatur
+(„Die Einheit … hat sich geändert“). Beheben: Entwicklerwerkzeuge → Statistik → beim Eintrag
+„Problem beheben“ → Einheit der bisherigen Statistik aktualisieren. Die Werte bleiben, die
+Meldung verschwindet, und die Langzeitstatistik der beiden Zähler läuft wieder.
+
 Rückbau: Paketdatei löschen, Reiter im Dashboard löschen, Neustart.
 
 Spätere Änderungen an Eingabefeldern, Skripten und Template-Sensoren der Pakete brauchen
@@ -182,10 +191,6 @@ Zu beachten:
   24 Zeiträume. Die Liste liegt im Zustand von `sensor.hoval_ablesungen_gas` und ist Teil
   jeder HA-Sicherung.
 * Das Paket liest nichts vom Gateway: keine zusätzliche Modbus-Anfrage.
-
-Die Jahreszähler „Heiztage“ und „Heizgradtage“ zeigen nach der Installation „unbekannt“, bis
-der erste Tag gezählt ist. Wer sofort 0 sehen will: Entwicklerwerkzeuge → Aktionen →
-`utility_meter.calibrate` mit Wert 0.
 
 ## Gas dieses Jahr
 
@@ -324,6 +329,19 @@ Einstellungen – mit Bestätigung, Rücklese-Prüfung und engen Grenzen.
   Gaskessel wird nicht über EVCC geregelt.
 
 ## Testprotokoll
+
+**28.11.2026, zwei Reparaturmeldungen „Einheit hat sich geändert“ behoben:**
+
+* Betroffen: `sensor.hoval_heiztage_jahr` und `sensor.hoval_heizgradtage_jahr`. Ursache: Am
+  25.11. um 16:53 wurden beide Zähler mit `utility_meter.calibrate` auf 0 gesetzt, bevor die
+  Quelle sich das erste Mal geändert hatte. Der Zähler hatte damit einen Wert, aber noch keine
+  Einheit; die Langzeitstatistik begann um 16:55 ohne Einheit. Mit dem ersten Tagesabschluss
+  um 23:59 kam die Einheit („Tage“, „Kd“), die Statistik setzte aus, und Home Assistant
+  meldete je Zähler eine Reparatur.
+* Behoben: Einheit der bisherigen Statistik auf „Tage“ bzw. „Kd“ gesetzt (Werte unverändert,
+  Sicherung `vor-statistik-einheit-2026-11-28`). Danach keine Meldung der Statistikprüfung
+  mehr, keine offene Reparatur, und die Statistik schreibt wieder (Stand 3 Tage, 39.4 Kd).
+* Die Anleitung empfiehlt das Setzen auf 0 nicht mehr (Abschnitt 3).
 
 **28.11.2026, Reiter „Gaszähler“ an der Anlage (Home Assistant 2026.11.0):**
 
