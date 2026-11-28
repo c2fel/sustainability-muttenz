@@ -4,29 +4,19 @@ Die Rechenlogik steckt in Jinja-Vorlagen des Pakets. Die Tests laden die Vorlage
 YAML-Datei und rechnen sie mit einer kleinen Nachbildung der HA-Vorlagenumgebung durch.
 Ohne PyYAML/Jinja2 (z.B. im Ladestatistik-Add-on) werden sie übersprungen.
 """
-import ast
 import datetime as dt
 import re
-import unicodedata
 import unittest
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
-try:
-    import jinja2
-    import yaml
-except ImportError:  # pragma: no cover
-    jinja2 = yaml = None
+from ha_stub import HA, JETZT, jinja2, slug, walk, yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 PKG = ROOT / "homeassistant" / "packages" / "hoval_gaszaehler.yaml"
 KESSEL = ROOT / "homeassistant" / "packages" / "hoval_tte.yaml"
 VIEW = ROOT / "homeassistant" / "dashboards" / "gaszaehler_view.yaml"
 
-TZ = ZoneInfo("Europe/Zurich")
-JETZT = dt.datetime(2026, 12, 12, 10, 0, tzinfo=TZ).timestamp()
 TAG = 86400
-_FEHLT = object()
 
 A = {"ts": int(JETZT) - 14 * TAG, "m3": 1000.0, "kwh_s": 500.0, "p100": 22.16}
 B = {"ts": int(JETZT), "m3": 1100.0, "kwh_s": 1400.0, "p100": 22.16}
@@ -36,95 +26,6 @@ EINSTELLUNGEN = {
     "input_number.hoval_hs_hi_faktor": "1.108",
     "input_number.hoval_kalibrierfaktor": "1.0",
 }
-
-
-def _float(value, default=_FEHLT):
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        if default is _FEHLT:
-            raise
-        return default
-
-
-def _int(value, default=_FEHLT):
-    try:
-        return int(float(value))
-    except (TypeError, ValueError):
-        if default is _FEHLT:
-            raise
-        return default
-
-
-def _round(value, precision=0, method="common", default=_FEHLT):
-    try:
-        result = round(float(value), precision)
-    except (TypeError, ValueError):
-        if default is _FEHLT:
-            raise
-        return default
-    return int(result) if precision == 0 else result
-
-
-def _as_timestamp(value, default=_FEHLT):
-    if isinstance(value, dt.datetime):
-        return value.timestamp()
-    try:
-        return dt.datetime.fromisoformat(str(value)).timestamp()
-    except ValueError:
-        if default is _FEHLT:
-            raise
-        return default
-
-
-class HA:
-    """Nachbildung der Vorlagenumgebung von Home Assistant, soweit das Paket sie nutzt."""
-
-    def __init__(self, states=None, attributes=None, now=JETZT):
-        self.states = dict(states or {})
-        self.attributes = dict(attributes or {})
-        self.now = now
-        self.env = jinja2.Environment(extensions=["jinja2.ext.loopcontrols", "jinja2.ext.do"])
-        self.env.globals.update(
-            states=lambda entity: self.states.get(entity, "unknown"),
-            state_attr=lambda entity, name: self.attributes.get(entity, {}).get(name),
-            has_value=lambda entity: self.states.get(entity, "unknown") not in ("unknown", "unavailable"),
-            now=lambda: dt.datetime.fromtimestamp(self.now, TZ),
-            as_timestamp=_as_timestamp,
-        )
-        self.env.filters.update(
-            float=_float, int=_int, round=_round,
-            timestamp_custom=lambda v, fmt, local=True, default=None:
-                dt.datetime.fromtimestamp(float(v), TZ).strftime(fmt),
-            timestamp_local=lambda v, default=None: dt.datetime.fromtimestamp(float(v), TZ).isoformat(),
-        )
-
-    def text(self, template, **variables):
-        return self.env.from_string(template).render(**variables).strip()
-
-    def render(self, template, **variables):
-        """Wie HA: das Ergebnis wird nach Möglichkeit als Python-Wert gelesen."""
-        text = self.text(template, **variables)
-        try:
-            return ast.literal_eval(text)
-        except (ValueError, SyntaxError):
-            return text
-
-
-def slug(name: str) -> str:
-    text = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
-    return re.sub(r"[^a-z0-9]+", "_", text).strip("_")
-
-
-def walk(node):
-    """Alle Dicts einer verschachtelten YAML-Struktur."""
-    if isinstance(node, dict):
-        yield node
-        for value in node.values():
-            yield from walk(value)
-    elif isinstance(node, list):
-        for value in node:
-            yield from walk(value)
 
 
 @unittest.skipUnless(jinja2 and yaml, "PyYAML und Jinja2 werden für diese Tests benötigt")

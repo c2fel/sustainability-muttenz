@@ -99,6 +99,9 @@ Anleitung, Befund und Registerliste: **[docs/heizung-hoval.md](docs/heizung-hova
 (Pakete `homeassistant/packages/hoval_tte.yaml` und `hoval_gaszaehler.yaml`, Reiter in
 `homeassistant/dashboards/`, Prüfskript `tools/hoval_probe.py`).
 
+Der erste Reiter des Dashboards, „Strom & Heizstäbe“ (seit 28.11.2026), zeigt PV-Produktion,
+Netz, Eigenverbrauch und die beiden Heizstäbe: **[docs/strom-heizstaebe.md](docs/strom-heizstaebe.md)**.
+
 ## Aufbau
 
 ```
@@ -116,6 +119,7 @@ ladestatistik/
 tarife.toml      manuell erfasste Tarife (Preisverlauf, versioniert)
 deploy/          Auto-Deploy, systemd, Docker, Home-Assistant-Add-on, cloudflared, git-publish.sh
 homeassistant/   HA-Pakete, Dashboard-Reiter und Befund für den Hoval-Kessel (Modbus, nur lesen)
+                 sowie Paket und Reiter „Strom & Heizstäbe“
 tools/           hoval_probe.py: prüft, welche Hoval-Datenpunkte die Anlage liefert
                  ha_dashboard_view.py: fügt einen Reiter in ein bestehendes HA-Dashboard ein
 docs/            Standorte, Datenquellen, Methodik, Betrieb

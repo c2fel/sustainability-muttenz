@@ -1,0 +1,97 @@
+# Reiter "Strom & Heizstäbe" für das Dashboard "Heizung" – PV, Netz, Eigenverbrauch und die
+# beiden Heizstäbe. Nur Standardkarten. Gehört zum Paket
+# homeassistant/packages/strom_heizstaebe.yaml.
+#
+# HEIZSTAB1 und HEIZSTAB2 sind Platzhalter für die Gerätekennung in den Entity-IDs der
+# Askoheat-Integration (sensor.askoheat_<kennung>_heater_load). Vor dem Einfügen ersetzen:
+#   sed -e 's/HEIZSTAB1/<kennung 1>/g' -e 's/HEIZSTAB2/<kennung 2>/g' \
+#       homeassistant/dashboards/strom_view.yaml > /tmp/strom_view.yaml
+#   python3 tools/ha_dashboard_view.py /config/.storage/lovelace.dashboard_heizung \
+#       /tmp/strom_view.yaml                                (danach: ha core restart)
+# Doku: docs/strom-heizstaebe.md
+title: Strom & Heizstäbe
+path: strom
+type: sections
+max_columns: 4
+sections:
+  - type: grid
+    cards:
+      - type: heading
+        heading: Strom jetzt
+        icon: mdi:flash
+      - type: tile
+        entity: sensor.smartme_pv_leistung
+        name: PV-Produktion
+        icon: mdi:solar-power
+      - type: tile
+        entity: sensor.smartme_netz_leistung
+        name: Netz
+        icon: mdi:transmission-tower
+      - type: tile
+        entity: sensor.strom_eigenverbrauch
+        name: Eigenverbrauch
+      - type: tile
+        entity: sensor.strom_unsteuerbare_lasten
+        name: Unsteuerbare Lasten
+      - type: heading
+        heading: Heizstab 1
+        icon: mdi:heating-coil
+      - type: tile
+        entity: sensor.askoheat_HEIZSTAB1_heater_load
+        name: Leistung
+        icon: mdi:heating-coil
+      - type: tile
+        entity: sensor.askoheat_HEIZSTAB1_internal_temp_sensor
+        name: Temperatur
+      - type: heading
+        heading: Heizstab 2
+        icon: mdi:heating-coil
+      - type: tile
+        entity: sensor.askoheat_HEIZSTAB2_heater_load
+        name: Leistung
+        icon: mdi:heating-coil
+      - type: tile
+        entity: sensor.askoheat_HEIZSTAB2_internal_temp_sensor
+        name: Temperatur
+      - type: markdown
+        content: >
+          **Netz:** negativer Wert = Einspeisung. **Eigenverbrauch** = PV-Produktion + Netz.
+          **Unsteuerbare Lasten** = Eigenverbrauch ohne die Heizstäbe.
+
+
+          Zähler und Heizstäbe melden ihre Werte in unterschiedlichen Abständen. Nach einer
+          Schaltung kann es 30 bis 60 Sekunden dauern, bis die Zahlen wieder zusammenpassen.
+
+
+          **Ladestationen:** folgen.
+
+  - type: grid
+    column_span: 3
+    cards:
+      - type: heading
+        heading: Verlauf
+        icon: mdi:chart-line
+      - type: history-graph
+        title: PV und Netz
+        hours_to_show: 10
+        grid_options:
+          columns: full
+        entities:
+          - entity: sensor.smartme_pv_leistung
+            name: PV
+          - entity: sensor.smartme_netz_leistung
+            name: Netz
+      - type: history-graph
+        title: Heizstäbe
+        hours_to_show: 10
+        grid_options:
+          columns: full
+        entities:
+          - entity: sensor.askoheat_HEIZSTAB1_heater_load
+            name: Heizstab 1 Leistung
+          - entity: sensor.askoheat_HEIZSTAB2_heater_load
+            name: Heizstab 2 Leistung
+          - entity: sensor.askoheat_HEIZSTAB1_internal_temp_sensor
+            name: Heizstab 1 Temperatur
+          - entity: sensor.askoheat_HEIZSTAB2_internal_temp_sensor
+            name: Heizstab 2 Temperatur

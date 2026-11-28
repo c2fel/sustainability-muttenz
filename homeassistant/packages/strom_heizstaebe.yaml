@@ -1,0 +1,39 @@
+# Strom & Heizstäbe – abgeleitete Werte für den Reiter "Strom & Heizstäbe"
+# (homeassistant/dashboards/strom_view.yaml). Doku: docs/strom-heizstaebe.md
+#
+# Das Paket fragt nichts ab. Es rechnet nur mit Sensoren, die an der Anlage schon bestehen:
+#   sensor.smartme_pv_leistung       PV-Produktion in W
+#   sensor.smartme_netz_leistung     Netzleistung in W, negativ = Einspeisung
+#   sensor.askoheat_gesamte_heizlast Leistung beider Heizstäbe zusammen in W
+#
+# Einbinden über  homeassistant: packages: !include_dir_named packages
+
+template:
+  - sensor:
+      - name: Strom Eigenverbrauch
+        unique_id: strom_eigenverbrauch
+        # Was im Haus gerade verbraucht wird: PV-Produktion + Netzbezug (bzw. − Einspeisung)
+        unit_of_measurement: W
+        device_class: power
+        state_class: measurement
+        icon: mdi:home-lightning-bolt
+        state: >
+          {{ (states('sensor.smartme_pv_leistung') | float(0)
+              + states('sensor.smartme_netz_leistung') | float(0)) | round(0) }}
+        availability: >
+          {{ has_value('sensor.smartme_pv_leistung') and has_value('sensor.smartme_netz_leistung') }}
+      - name: Strom Unsteuerbare Lasten
+        unique_id: strom_unsteuerbare_lasten
+        # Eigenverbrauch ohne die Heizstäbe. Ein Heizstab ohne Wert zählt als ausgeschaltet.
+        # Kurz nach einer Schaltung kann der Wert daneben liegen (auch negativ), weil Zähler
+        # und Heizstäbe ihre Werte in unterschiedlichen Abständen melden.
+        unit_of_measurement: W
+        device_class: power
+        state_class: measurement
+        icon: mdi:power-plug
+        state: >
+          {{ (states('sensor.smartme_pv_leistung') | float(0)
+              + states('sensor.smartme_netz_leistung') | float(0)
+              - states('sensor.askoheat_gesamte_heizlast') | float(0)) | round(0) }}
+        availability: >
+          {{ has_value('sensor.smartme_pv_leistung') and has_value('sensor.smartme_netz_leistung') }}
