@@ -93,9 +93,11 @@ Zweiter Teil des Projekts: Der Hoval-Gaskessel wird über das TopTronic-E-Gatewa
 nur lesend, gedrosselte Abfrage) in Home Assistant eingebunden. Im Dashboard „Heizung“ zeigt der
 Reiter „Gaskessel“ beide Heizkreise, Heizbetrieb pro Tag, Heiztage pro Jahr, den geschätzten
 Gasverbrauch pro Tag/Monat/Jahr und Heizgradtage. Seit 25.11.2026 an der Anlage in Betrieb.
+Im Reiter „Gaszähler“ (seit 28.11.2026) werden Zählerstände eingetragen, mit der Schätzung
+verglichen und der Kalibrierfaktor justiert.
 Anleitung, Befund und Registerliste: **[docs/heizung-hoval.md](docs/heizung-hoval.md)**
-(Paket `homeassistant/packages/hoval_tte.yaml`, Reiter `homeassistant/dashboards/gaskessel_view.yaml`,
-Prüfskript `tools/hoval_probe.py`).
+(Pakete `homeassistant/packages/hoval_tte.yaml` und `hoval_gaszaehler.yaml`, Reiter in
+`homeassistant/dashboards/`, Prüfskript `tools/hoval_probe.py`).
 
 ## Aufbau
 
@@ -113,7 +115,7 @@ ladestatistik/
   templates/dashboard.html
 tarife.toml      manuell erfasste Tarife (Preisverlauf, versioniert)
 deploy/          Auto-Deploy, systemd, Docker, Home-Assistant-Add-on, cloudflared, git-publish.sh
-homeassistant/   HA-Paket, Dashboard-Reiter und Befund für den Hoval-Kessel (Modbus, nur lesen)
+homeassistant/   HA-Pakete, Dashboard-Reiter und Befund für den Hoval-Kessel (Modbus, nur lesen)
 tools/           hoval_probe.py: prüft, welche Hoval-Datenpunkte die Anlage liefert
                  ha_dashboard_view.py: fügt einen Reiter in ein bestehendes HA-Dashboard ein
 docs/            Standorte, Datenquellen, Methodik, Betrieb

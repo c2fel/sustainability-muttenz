@@ -1,0 +1,243 @@
+# =============================================================================
+# Gaszähler: Ablesungen eintragen und mit der Gasschätzung vergleichen
+#
+# Ergänzt das Paket hoval_tte.yaml. Es liest nichts vom Hoval-Gateway (keine
+# zusätzliche Modbus-Anfrage); verglichen wird mit sensor.hoval_gasverbrauch.
+#
+# Ablauf (Reiter "Gaszähler", homeassistant/dashboards/gaszaehler_view.yaml):
+#   1. Ablesezeit und Zählerstand (m³) eintragen, "Eintragen" drücken.
+#   2. Das Skript prüft die Eingabe, holt den Stand der Schätzung zum Ablesezeitpunkt
+#      (bei rückdatierten Ablesungen aus der Statistik von Home Assistant) und meldet
+#      die Ablesung als Ereignis.
+#   3. sensor.hoval_ablesungen_gas hängt sie an seine Liste an (Attribut "ablesungen",
+#      höchstens 120 Einträge; die Liste übersteht HA-Neustarts).
+#   4. sensor.hoval_ablesung_vergleich rechnet je Zeitraum zwischen zwei Ablesungen:
+#      Verbrauch laut Zähler, Schätzung, Abweichung und den passenden Kalibrierfaktor.
+#   5. "Faktor übernehmen" stellt input_number.hoval_kalibrierfaktor um – nur von Hand.
+#
+# Eine Ablesung: ts    = Ablesezeit (Unix-Zeit)
+#                m3    = Zählerstand
+#                kwh_s = Stand von sensor.hoval_gasverbrauch zur Ablesezeit
+#                        (None, wenn es für den Zeitpunkt keine Aufzeichnung gibt)
+#                p100  = Gasleistung bei 100 % Modulation, mit der bis dahin geschätzt
+#                        wurde (Nenn-Wärmebelastung × Hs/Hi × Kalibrierfaktor, in kW)
+#
+# Doku: docs/heizung-hoval.md, Abschnitt "Gaszähler ablesen und Schätzung justieren"
+# =============================================================================
+
+input_datetime:
+  hoval_zaehler_ablesezeit:
+    name: Gaszähler Ablesezeit
+    has_date: true
+    has_time: true
+    icon: mdi:calendar-clock
+
+input_number:
+  hoval_zaehler_stand_m3:
+    name: Gaszähler Stand
+    min: 0
+    max: 9999999
+    step: 0.001
+    unit_of_measurement: m³
+    mode: box
+    icon: mdi:counter
+
+template:
+  # Liste der Ablesungen. Ändert sich nur durch die Ereignisse der Skripte unten.
+  - triggers:
+      - trigger: event
+        event_type: hoval_zaehlerstand
+    sensor:
+      - name: Hoval Ablesungen Gas
+        unique_id: hoval_ablesungen_gas
+        icon: mdi:counter
+        unit_of_measurement: Ablesungen
+        state: >
+          {% set alt = this.attributes.ablesungen
+               if this is defined and this.attributes is defined and this.attributes.ablesungen is defined
+               else [] %}
+          {% set aktion = trigger.event.data.aktion %}
+          {% if aktion == 'neu' %}{{ [alt | count + 1, 120] | min }}
+          {% elif aktion == 'loeschen' %}{{ [alt | count - 1, 0] | max }}
+          {% else %}{{ alt | count }}{% endif %}
+        attributes:
+          ablesungen: >
+            {% set alt = this.attributes.ablesungen
+                 if this is defined and this.attributes is defined and this.attributes.ablesungen is defined
+                 else [] %}
+            {% set e = trigger.event.data %}
+            {% if e.aktion == 'neu' %}
+              {{ (alt + [{'ts': e.ts | int, 'm3': e.m3 | float,
+                          'kwh_s': e.kwh_s | float(none), 'p100': e.p100 | float}])[-120:] }}
+            {% elif e.aktion == 'loeschen' %}
+              {{ alt[:-1] }}
+            {% else %}
+              {{ alt }}
+            {% endif %}
+
+  - sensor:
+      # Je Zeitraum zwischen zwei Ablesungen eine Zeile (die letzten 24)
+      - name: Hoval Ablesung Vergleich
+        unique_id: hoval_ablesung_vergleich
+        icon: mdi:compare-horizontal
+        unit_of_measurement: Zeiträume
+        state: >
+          {{ [(state_attr('sensor.hoval_ablesungen_gas', 'ablesungen') or []) | count - 1, 0] | max }}
+        attributes:
+          zeilen: >
+            {% set a = state_attr('sensor.hoval_ablesungen_gas', 'ablesungen') or [] %}
+            {% set kwh_m3 = states('input_number.hoval_brennwert_kwh_m3') | float(0) %}
+            {% set skala = states('input_number.hoval_nennwaermebelastung_kw') | float(0)
+                           * states('input_number.hoval_hs_hi_faktor') | float(0) %}
+            {% set ns = namespace(zeilen=[]) %}
+            {% for i in range(1, a | count) %}
+              {% set v = a[i - 1] %}
+              {% set b = a[i] %}
+              {% set m3 = b.m3 - v.m3 %}
+              {% set kwh_z = m3 * kwh_m3 %}
+              {% set hat = v.kwh_s is not none and b.kwh_s is not none %}
+              {% set kwh_e = (b.kwh_s - v.kwh_s) if hat else none %}
+              {# Abweichung: Schätzung gegenüber Zähler, positiv = Schätzung zu hoch #}
+              {% set abw = ((kwh_e / kwh_z - 1) * 100) | round(1) if hat and kwh_z > 0 else none %}
+              {# Faktor, mit dem die Schätzung in diesem Zeitraum den Zähler getroffen hätte #}
+              {% set faktor = ([[b.p100 * kwh_z / kwh_e / skala, 0.1] | max, 10] | min) | round(3)
+                              if hat and kwh_z > 0 and kwh_e > 0 and skala > 0 else none %}
+              {% set ns.zeilen = ns.zeilen + [{
+                   'von': v.ts, 'bis': b.ts, 'tage': ((b.ts - v.ts) / 86400) | round(1),
+                   'stand': b.m3, 'm3': m3 | round(3), 'kwh_zaehler': kwh_z | round(0),
+                   'kwh_schaetzung': kwh_e | round(0) if hat else none,
+                   'abweichung': abw, 'faktor': faktor}] %}
+            {% endfor %}
+            {{ ns.zeilen[-24:] }}
+      - name: Hoval Ablesung Abweichung
+        unique_id: hoval_ablesung_abweichung
+        # Letzter Zeitraum: Schätzung gegenüber Zähler (positiv = Schätzung zu hoch)
+        icon: mdi:plus-minus-variant
+        unit_of_measurement: "%"
+        state: >
+          {% set z = state_attr('sensor.hoval_ablesung_vergleich', 'zeilen') or [] %}
+          {{ z[-1].abweichung if z else none }}
+        availability: >
+          {% set z = state_attr('sensor.hoval_ablesung_vergleich', 'zeilen') or [] %}
+          {{ z | count > 0 and z[-1].abweichung is not none }}
+      - name: Hoval Ablesung Faktor Vorschlag
+        unique_id: hoval_ablesung_faktor_vorschlag
+        # Kalibrierfaktor, mit dem die Schätzung im letzten Zeitraum den Zähler getroffen hätte
+        icon: mdi:tune
+        state: >
+          {% set z = state_attr('sensor.hoval_ablesung_vergleich', 'zeilen') or [] %}
+          {{ z[-1].faktor if z else none }}
+        availability: >
+          {% set z = state_attr('sensor.hoval_ablesung_vergleich', 'zeilen') or [] %}
+          {{ z | count > 0 and z[-1].faktor is not none }}
+
+script:
+  hoval_ablesung_zeit_jetzt:
+    alias: "Gaszähler: Ablesezeit auf jetzt setzen"
+    icon: mdi:clock-check-outline
+    sequence:
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.hoval_zaehler_ablesezeit
+        data:
+          datetime: "{{ now().strftime('%Y-%m-%d %H:%M:00') }}"
+
+  hoval_ablesung_eintragen:
+    alias: "Gaszähler: Ablesung eintragen"
+    icon: mdi:content-save
+    mode: single
+    sequence:
+      - variables:
+          ts: "{{ state_attr('input_datetime.hoval_zaehler_ablesezeit', 'timestamp') | int(0) }}"
+          stand: "{{ states('input_number.hoval_zaehler_stand_m3') | float(0) }}"
+          liste: "{{ state_attr('sensor.hoval_ablesungen_gas', 'ablesungen') or [] }}"
+          fehler: >
+            {% set letzte = liste[-1] if liste else none %}
+            {% if ts <= 0 %}
+              Die Ablesezeit fehlt.
+            {% elif stand <= 0 %}
+              Bitte zuerst den Zählerstand eintragen.
+            {% elif ts > now().timestamp() + 120 %}
+              Die Ablesezeit liegt in der Zukunft.
+            {% elif letzte is not none and ts <= letzte.ts %}
+              Die Ablesezeit muss nach der letzten Ablesung liegen ({{ letzte.ts | timestamp_custom('%d.%m.%Y %H:%M') }}).
+            {% elif letzte is not none and stand < letzte.m3 %}
+              Der Zählerstand ist kleiner als bei der letzten Ablesung ({{ letzte.m3 }} m³).
+            {% endif %}
+      - if:
+          - condition: template
+            value_template: "{{ fehler | trim | length > 0 }}"
+        then:
+          - action: persistent_notification.create
+            data:
+              title: "Gaszähler: Ablesung nicht gespeichert"
+              message: "{{ fehler | trim }}"
+              notification_id: hoval_ablesung
+          - stop: Eingabe unplausibel
+      # Stand der Schätzung zum Ablesezeitpunkt: 5-Minuten-Werte gibt es für die letzten
+      # rund 10 Tage, Stundenwerte unbegrenzt.
+      - action: recorder.get_statistics
+        data:
+          statistic_ids:
+            - sensor.hoval_gasverbrauch
+          start_time: "{{ (ts - (7200 if now().timestamp() - ts < 8 * 86400 else 86400)) | timestamp_local }}"
+          end_time: "{{ (ts + (900 if now().timestamp() - ts < 8 * 86400 else 7200)) | timestamp_local }}"
+          period: "{{ '5minute' if now().timestamp() - ts < 8 * 86400 else 'hour' }}"
+          types:
+            - state
+        response_variable: statistik
+      - variables:
+          schaetzung: >
+            {% set p = namespace(vor=none, nach=none) %}
+            {% for b in (statistik.statistics['sensor.hoval_gasverbrauch'] | default([])) %}
+              {% set ende = as_timestamp(b.end) %}
+              {% if b.state is not none and ende <= ts %}
+                {% set p.vor = [ende, b.state | float] %}
+              {% elif b.state is not none and p.nach is none %}
+                {% set p.nach = [ende, b.state | float] %}
+              {% endif %}
+            {% endfor %}
+            {% set aktuell = states('sensor.hoval_gasverbrauch') | float(none) %}
+            {% if p.nach is none and aktuell is not none %}
+              {% set p.nach = [[now().timestamp(), ts] | max, aktuell] %}
+            {% endif %}
+            {% if p.vor is none or p.nach is none %}
+              {{ none }}
+            {% elif p.nach[0] <= p.vor[0] %}
+              {{ p.nach[1] | round(2) }}
+            {% else %}
+              {{ (p.vor[1] + (p.nach[1] - p.vor[1]) * (ts - p.vor[0]) / (p.nach[0] - p.vor[0])) | round(2) }}
+            {% endif %}
+      - event: hoval_zaehlerstand
+        event_data:
+          aktion: neu
+          ts: "{{ ts }}"
+          m3: "{{ stand }}"
+          kwh_s: "{{ schaetzung }}"
+          p100: >
+            {{ (states('input_number.hoval_nennwaermebelastung_kw') | float(0)
+                * states('input_number.hoval_hs_hi_faktor') | float(0)
+                * states('input_number.hoval_kalibrierfaktor') | float(0)) | round(4) }}
+      - action: persistent_notification.dismiss
+        data:
+          notification_id: hoval_ablesung
+
+  hoval_ablesung_loeschen:
+    alias: "Gaszähler: letzte Ablesung löschen"
+    icon: mdi:delete-outline
+    sequence:
+      - event: hoval_zaehlerstand
+        event_data:
+          aktion: loeschen
+
+  hoval_ablesung_faktor_uebernehmen:
+    alias: "Gaszähler: Kalibrierfaktor übernehmen"
+    icon: mdi:tune
+    sequence:
+      - condition: template
+        value_template: "{{ has_value('sensor.hoval_ablesung_faktor_vorschlag') }}"
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.hoval_kalibrierfaktor
+        data:
+          value: "{{ states('sensor.hoval_ablesung_faktor_vorschlag') | float }}"

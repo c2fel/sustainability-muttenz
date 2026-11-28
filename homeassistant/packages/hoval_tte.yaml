@@ -310,10 +310,12 @@ input_number:
     mode: box
     icon: mdi:fire
   hoval_kalibrierfaktor:
+    # Wird im Reiter "Gaszähler" aus den Ablesungen vorgeschlagen (hoval_gaszaehler.yaml).
+    # Weiter Bereich, damit er auch eine falsch eingetragene Nenn-Wärmebelastung ausgleicht.
     name: Hoval Kalibrierfaktor Gas
-    min: 0.3
-    max: 2
-    step: 0.01
+    min: 0.1
+    max: 10
+    step: 0.001
     mode: box
     icon: mdi:tune
   hoval_hs_hi_faktor:

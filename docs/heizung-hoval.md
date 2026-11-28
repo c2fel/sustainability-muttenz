@@ -17,12 +17,18 @@ Im Dashboard „Heizung“ gibt es dafür den Reiter **„Gaskessel“**:
 * **Kessel:** Betriebsstunden, Brennerstarts pro Tag, Laufzeit pro Start (Taktung),
   Fehlercode mit Benachrichtigung.
 
+Seit 28.11.2026 gibt es zusätzlich den Reiter **„Gaszähler“**: Zählerstände eintragen, mit
+der Schätzung vergleichen und den Kalibrierfaktor justieren (siehe
+[Gaszähler ablesen und Schätzung justieren](#gaszähler-ablesen-und-schätzung-justieren)).
+
 Dateien:
 
 | Datei | Zweck |
 |---|---|
 | [`homeassistant/packages/hoval_tte.yaml`](../homeassistant/packages/hoval_tte.yaml) | Modbus-Sensoren und alle abgeleiteten Werte |
 | [`homeassistant/dashboards/gaskessel_view.yaml`](../homeassistant/dashboards/gaskessel_view.yaml) | Reiter „Gaskessel“ |
+| [`homeassistant/packages/hoval_gaszaehler.yaml`](../homeassistant/packages/hoval_gaszaehler.yaml) | Zählerstände eintragen und mit der Schätzung vergleichen (ohne Modbus) |
+| [`homeassistant/dashboards/gaszaehler_view.yaml`](../homeassistant/dashboards/gaszaehler_view.yaml) | Reiter „Gaszähler“ |
 | [`homeassistant/hoval_geprueft.json`](../homeassistant/hoval_geprueft.json) | Befund: welche Adressen die Anlage liefert |
 | [`tools/hoval_probe.py`](../tools/hoval_probe.py) | Prüfskript (liest jede Adresse einmal) |
 | [`tools/ha_dashboard_view.py`](../tools/ha_dashboard_view.py) | fügt den Reiter in ein bestehendes Dashboard ein |
@@ -83,7 +89,8 @@ Fehlt ein Datenpunkt, den das Paket verwendet, den Sensor im Paket entfernen bzw
 Vorher eine HA-Sicherung anlegen (Einstellungen → System → Backups, oder
 `ha backups new --folders homeassistant`).
 
-1. `homeassistant/packages/hoval_tte.yaml` nach `/config/packages/hoval_tte.yaml` kopieren.
+1. `homeassistant/packages/hoval_tte.yaml` und `homeassistant/packages/hoval_gaszaehler.yaml`
+   nach `/config/packages/` kopieren.
 2. In `/config/configuration.yaml` (falls noch nicht vorhanden):
    ```yaml
    homeassistant:
@@ -94,6 +101,8 @@ Vorher eine HA-Sicherung anlegen (Einstellungen → System → Backups, oder
    ```bash
    python3 tools/ha_dashboard_view.py /config/.storage/lovelace.dashboard_heizung \
        homeassistant/dashboards/gaskessel_view.yaml
+   python3 tools/ha_dashboard_view.py /config/.storage/lovelace.dashboard_heizung \
+       homeassistant/dashboards/gaszaehler_view.yaml
    ```
    Alternative ohne Skript: Dashboard → Stift → ⋮ → „Raw-Konfigurationseditor“, den Inhalt
    der Datei als weiteren Eintrag unter `views:` einfügen.
@@ -106,21 +115,73 @@ Vorher eine HA-Sicherung anlegen (Einstellungen → System → Backups, oder
 
 Rückbau: Paketdatei löschen, Reiter im Dashboard löschen, Neustart.
 
+Spätere Änderungen an Eingabefeldern, Skripten und Template-Sensoren der Pakete brauchen
+keinen Neustart: Dateien kopieren, `ha core check`, dann unter Entwicklerwerkzeuge → YAML
+die betreffenden Bereiche neu laden (Aktionen `input_number.reload`, `input_datetime.reload`,
+`script.reload`, `template.reload`). Ein geänderter Reiter und Änderungen an den
+Modbus-Sensoren brauchen einen Neustart.
+
 ## 4. Einstellungen und Kalibrierung
 
 | Einstellung | Startwert |
 |---|---|
 | Nenn-Wärmebelastung | vom **Typenschild** des Kessels (kW, bezogen auf Hi). 20 kW ist nur ein Platzhalter – bis der richtige Wert eingetragen ist, sind alle kWh-Werte unbrauchbar |
-| Kalibrierfaktor | 1.00, danach siehe unten |
+| Kalibrierfaktor | 1.00, danach aus den Zählerständen (Reiter „Gaszähler“) |
 | Hs/Hi | 1.108 (Erdgas) |
-| Brennwert | laut Gasrechnung, sonst 11.2 kWh/m³ |
+| Brennwert | kWh pro m³ laut Gasrechnung (Brennwert × Zustandszahl), sonst 11.2 kWh/m³ |
 | Gaspreis | Rp./kWh laut Gasrechnung (0 = keine Kosten anzeigen) |
 | Heiztag ab | 30 min Heizbetrieb pro Tag |
 | Verbrauch dieses Jahr vor Aufzeichnungsbeginn | kWh laut Gaszähler oder Rechnung (siehe „Gas dieses Jahr“) |
 
-**Kalibrierung mit dem Gaszähler:** Zählerstand notieren, nach 1–2 Wochen erneut ablesen.
-Gemessene kWh (m³ × Brennwert) durch die geschätzten kWh im Dashboard für denselben Zeitraum
-teilen → Kalibrierfaktor eintragen. Nach einem Monat wiederholen.
+**Kalibrierung mit dem Gaszähler:** Zählerstände im Reiter „Gaszähler“ eintragen; der Reiter
+rechnet die Abweichung und den passenden Kalibrierfaktor aus (nächster Abschnitt). Der Faktor
+gleicht auch eine noch nicht eingetragene Nenn-Wärmebelastung aus (Bereich 0.1–10).
+
+## Gaszähler ablesen und Schätzung justieren
+
+Am Gaszähler hängt nur der Kessel; er zählt in m³. Der Reiter **„Gaszähler“** vergleicht
+seine Stände mit der Schätzung aus der Brennermodulation.
+
+1. **Eintragen:** Datum und Zeit der Ablesung (Knopf „Jetzt“ für „gerade eben“, sonst
+   zurückdatieren) und den Zählerstand in m³, dann „Eintragen“.
+2. **Speichern:** Home Assistant legt die Ablesung in einer Liste ab, zusammen mit dem Stand
+   der Schätzung (`sensor.hoval_gasverbrauch`) zum Ablesezeitpunkt. Für zurückliegende
+   Zeitpunkte kommt dieser Stand aus der Statistik von Home Assistant (5-Minuten-Werte für
+   rund 10 Tage, danach Stundenwerte), linear zwischen zwei Werten interpoliert.
+3. **Vergleichen:** Ab der zweiten Ablesung zeigt die Tabelle je Zeitraum den Verbrauch laut
+   Zähler (m³ und kWh), die Schätzung, die Abweichung und den passenden Faktor.
+4. **Justieren:** „Übernehmen“ setzt den Kalibrierfaktor auf den passenden Faktor des letzten
+   Zeitraums. Das geschieht nur von Hand, damit ein Tippfehler die Schätzung nicht verstellt.
+5. **Korrigieren:** „Löschen“ entfernt die zuletzt gespeicherte Ablesung.
+
+Rechnung je Zeitraum:
+
+    Zähler kWh   = (Stand neu − Stand alt) × kWh pro m³ laut Gasrechnung
+    Abweichung   = Schätzung kWh / Zähler kWh − 1        (positiv = Schätzung zu hoch)
+    Faktor       = Faktor im Zeitraum × Zähler kWh / Schätzung kWh
+
+Zu jeder Ablesung merkt sich Home Assistant, mit welcher Gasleistung bei 100 % Modulation
+bis dahin geschätzt wurde (Nenn-Wärmebelastung × Hs/Hi × Kalibrierfaktor). Wird die
+Nenn-Wärmebelastung später korrigiert, passt sich der vorgeschlagene Faktor darum an.
+
+Zu beachten:
+
+* **Abgelehnte Eingaben:** Stand 0, Zeit in der Zukunft, Zeit nicht nach der letzten
+  Ablesung, Stand kleiner als der letzte. Der Grund steht unter „Benachrichtigungen“.
+* **Ablesungen vor Aufzeichnungsbeginn** (vor dem 25.11.2026) werden gespeichert, aber ohne
+  Vergleich – dafür gibt es keine Schätzung.
+* **Faktor direkt nach einer Ablesung übernehmen.** Wird er mitten in einem Zeitraum
+  geändert (oder die Nenn-Wärmebelastung), ist der Vergleich für diesen einen Zeitraum
+  verfälscht; der nächste stimmt wieder.
+* **Der neue Faktor wirkt ab dem Übernehmen.** Bereits aufgezeichnete Tages- und Monatswerte
+  bleiben, wie sie sind; die Tabelle zeigt für die Vergangenheit den Zählerverbrauch.
+* **Längere Zeiträume sind verlässlicher** (ein bis zwei Wochen oder mehr): Die Modulation
+  bildet den Gasdurchsatz nicht exakt linear ab, und kurze Zeiträume hängen stark von der
+  Betriebsweise ab.
+* Die Liste fasst 120 Ablesungen (die älteste fällt danach weg) und die Tabelle die letzten
+  24 Zeiträume. Die Liste liegt im Zustand von `sensor.hoval_ablesungen_gas` und ist Teil
+  jeder HA-Sicherung.
+* Das Paket liest nichts vom Gateway: keine zusätzliche Modbus-Anfrage.
 
 Die Jahreszähler „Heiztage“ und „Heizgradtage“ zeigen nach der Installation „unbekannt“, bis
 der erste Tag gezählt ist. Wer sofort 0 sehen will: Entwicklerwerkzeuge → Aktionen →
@@ -263,6 +324,20 @@ Einstellungen – mit Bestätigung, Rücklese-Prüfung und engen Grenzen.
   Gaskessel wird nicht über EVCC geregelt.
 
 ## Testprotokoll
+
+**28.11.2026, Reiter „Gaszähler“ an der Anlage (Home Assistant 2026.11.0):**
+
+* Alle Vorlagen des Pakets von der Vorlagen-Engine der Anlage gerechnet (nur gerendert),
+  Ergebnisse wie in den Unit-Tests.
+* Mit drei Test-Ablesungen durchgespielt: Ablesung vor Aufzeichnungsbeginn (ohne Vergleich),
+  rückdatierte Ablesung (Schätzung = Statistikwert zum Zeitpunkt, 172.71 kWh), Ablesung
+  „jetzt“; Abweichung −2.0 % und Faktor 1.02 wie erwartet. Stand 0, kleinerer Stand, Zeit vor
+  der letzten Ablesung und Zeit in der Zukunft wurden abgelehnt. „Übernehmen“ und „Löschen“
+  geprüft, „Löschen“ auch im Browser mit Rückfrage.
+* Die Liste übersteht HA-Neustarts (zweimal geprüft). Danach Test-Ablesungen entfernt,
+  Kalibrierfaktor wieder 1.0.
+* Seit 25.11. zwei Modbus-Zeitüberschreitungen im HA-Protokoll (beide am 28.11. um 04:52,
+  im Abstand von 20 s), sonst keine Fehler der Hoval-Abfrage.
 
 **25.11.2026, an der Anlage (Home Assistant 2026.11.0):**
 

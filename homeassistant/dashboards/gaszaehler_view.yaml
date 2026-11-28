@@ -1,0 +1,133 @@
+# Reiter "Gaszähler" für das Dashboard "Heizung" – Ablesungen eintragen und mit der
+# Gasschätzung vergleichen. Nur Standardkarten. Gehört zum Paket
+# homeassistant/packages/hoval_gaszaehler.yaml.
+# Einfügen in ein bestehendes, in der HA-Oberfläche angelegtes Dashboard:
+#   python3 tools/ha_dashboard_view.py /config/.storage/lovelace.dashboard_heizung \
+#       homeassistant/dashboards/gaszaehler_view.yaml      (danach: ha core restart)
+# Doku: docs/heizung-hoval.md
+title: Gaszähler
+path: gaszaehler
+type: sections
+max_columns: 3
+sections:
+  - type: grid
+    cards:
+      - type: heading
+        heading: Ablesung eintragen
+        icon: mdi:counter
+      - type: entities
+        entities:
+          - entity: input_datetime.hoval_zaehler_ablesezeit
+            name: Abgelesen am
+          - type: button
+            name: Gerade eben abgelesen
+            icon: mdi:clock-check-outline
+            action_name: Jetzt
+            tap_action:
+              action: perform-action
+              perform_action: script.hoval_ablesung_zeit_jetzt
+          - entity: input_number.hoval_zaehler_stand_m3
+            name: Zählerstand
+          - type: button
+            name: Ablesung speichern
+            icon: mdi:content-save
+            action_name: Eintragen
+            tap_action:
+              action: perform-action
+              perform_action: script.hoval_ablesung_eintragen
+      - type: markdown
+        content: >
+          Zählerstand in m³ eintragen, wie er auf dem Gaszähler steht. Die Ablesezeit darf
+          zurückliegen. Wird eine Eingabe nicht angenommen, erscheint links unter
+          **Benachrichtigungen** der Grund.
+
+  - type: grid
+    cards:
+      - type: heading
+        heading: Schätzung justieren
+        icon: mdi:tune
+      - type: tile
+        entity: sensor.hoval_ablesung_abweichung
+        name: Abweichung
+      - type: tile
+        entity: sensor.hoval_ablesung_faktor_vorschlag
+        name: Passender Faktor
+      - type: tile
+        entity: input_number.hoval_kalibrierfaktor
+        name: Kalibrierfaktor heute
+      - type: tile
+        entity: sensor.hoval_ablesungen_gas
+        name: Gespeichert
+      - type: entities
+        entities:
+          - type: button
+            name: Passenden Faktor als Kalibrierfaktor setzen
+            icon: mdi:tune
+            action_name: Übernehmen
+            tap_action:
+              action: perform-action
+              perform_action: script.hoval_ablesung_faktor_uebernehmen
+              confirmation:
+                text: Kalibrierfaktor auf den passenden Faktor des letzten Zeitraums setzen?
+      - type: markdown
+        content: >
+          Abweichung: Schätzung gegenüber Zähler, positiv heisst, die Schätzung war zu hoch.
+          Der neue Faktor gilt ab dem Übernehmen; bereits aufgezeichnete Tageswerte bleiben,
+          wie sie sind. Am besten direkt nach einer Ablesung übernehmen. Je länger der
+          Zeitraum zwischen zwei Ablesungen, desto verlässlicher der Faktor.
+
+  - type: grid
+    column_span: 2
+    cards:
+      - type: heading
+        heading: Ablesungen
+        icon: mdi:table
+      - type: markdown
+        grid_options:
+          columns: full
+        content: |
+          {% set a = state_attr('sensor.hoval_ablesungen_gas', 'ablesungen') or [] -%}
+          {% set z = state_attr('sensor.hoval_ablesung_vergleich', 'zeilen') or [] -%}
+          {% if not a -%}
+          Noch keine Ablesung eingetragen.
+          {%- elif not z -%}
+          Erste Ablesung: **{{ a[0].m3 }} m³** am {{ a[0].ts | timestamp_custom('%d.%m.%Y %H:%M') }}.
+          Der Vergleich beginnt mit der zweiten Ablesung.
+          {%- else -%}
+          | Abgelesen | Stand m³ | Tage | Zähler m³ | Zähler kWh | Schätzung kWh | Abweichung | Faktor |
+          |---|---:|---:|---:|---:|---:|---:|---:|
+          {% for r in z | reverse -%}
+          | {{ r.bis | timestamp_custom('%d.%m.%Y %H:%M') }} | {{ r.stand }} | {{ r.tage }} | {{ r.m3 }} | {{ r.kwh_zaehler | int }} | {{ r.kwh_schaetzung | int if r.kwh_schaetzung is not none else '–' }} | {{ r.abweichung ~ ' %' if r.abweichung is not none else '–' }} | {{ r.faktor if r.faktor is not none else '–' }} |
+          {% endfor %}
+          Erste Ablesung in dieser Liste: {{ a[0].m3 }} m³ am {{ a[0].ts | timestamp_custom('%d.%m.%Y %H:%M') }}.
+          {%- endif %}
+      - type: entities
+        entities:
+          - type: button
+            name: Tippfehler? Letzte Ablesung entfernen
+            icon: mdi:delete-outline
+            action_name: Löschen
+            tap_action:
+              action: perform-action
+              perform_action: script.hoval_ablesung_loeschen
+              confirmation:
+                text: Die zuletzt gespeicherte Ablesung wirklich löschen?
+
+  - type: grid
+    cards:
+      - type: heading
+        heading: Umrechnung
+        icon: mdi:cog
+      - type: entities
+        entities:
+          - entity: input_number.hoval_brennwert_kwh_m3
+            name: kWh pro m³ (laut Gasrechnung)
+          - entity: input_number.hoval_nennwaermebelastung_kw
+            name: Nenn-Wärmebelastung (Typenschild)
+          - entity: input_number.hoval_kalibrierfaktor
+            name: Kalibrierfaktor
+      - type: markdown
+        content: >
+          Der Zähler misst m³, die Schätzung rechnet in kWh. Umgerechnet wird mit dem Wert
+          **kWh pro m³** der Gasrechnung (Brennwert × Zustandszahl). Wird er geändert,
+          rechnet die Tabelle alle Zeiträume neu.
