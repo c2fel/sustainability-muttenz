@@ -247,9 +247,8 @@ Reiter stehen in `ladestationen_view.yaml`.
 * Der Code wurde vor dem Abschluss unabhängig durchgesehen; die Befunde (Datum vor dem
   bisherigen Eintrag, misslungener Preis-Abruf, veraltete Seite, von Hand veränderte
   Dateien, Reihenfolge gleichzeitiger Läufe) sind behoben und mit Tests belegt.
-* Solange dieser Stand nicht auf GitHub liegt, holt das Add-on den Code aus einem lokalen
-  Repo auf dem Pi (`repo.git` im Ordner des Add-ons, Option `repository`). Danach die
-  Optionen auf das GitHub-Repo und den Branch umstellen und das Add-on neu starten.
+* Bis zum Push holte das Add-on den Code aus einem lokalen Repo auf dem Pi (`repo.git` im
+  Ordner des Add-ons, Option `repository`). Seit 30.11.2026 folgt es `main` auf GitHub.
 
 **30.11.2026, an der Anlage:**
 

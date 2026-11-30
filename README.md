@@ -145,9 +145,8 @@ tests/           Unit-Tests (unittest)
 
 ## Nächste Schritte
 
-1. Aufzeichnung 4–8 Wochen laufen lassen (Add-on auf dem Pi, seit 29.11.2026). Der
-   Feature-Branch ist noch nicht nach `main` gemergt; die Add-on-Option `branch` bestimmt,
-   welchem Stand das Add-on folgt.
+1. Aufzeichnung 4–8 Wochen laufen lassen (Add-on auf dem Pi, seit 29.11.2026). Das Add-on
+   folgt `main`: Jeder neue Commit dort wird nach den Tests automatisch ausgerollt.
 2. Preise prüfen, in Home Assistant unter „Ladetarife“: die per Webscraping befüllten
    Einträge vor Ort bzw. in der App kontrollieren und bestätigen, die offenen (eCarUp, MOVE)
    an der Station per QR-Code erfassen. Bei den IWB-Ladepunkten meldet die BFE-API

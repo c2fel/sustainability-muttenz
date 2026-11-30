@@ -15,10 +15,10 @@ Referenz (Architektur, URL-Struktur, Webserver, Ressourcen): [deployment.md](dep
 
 ## 0. Vorbereitung
 
-1. **Code nach `main` bringen.** Der Pi folgt dem Branch `main`. Der aktuelle Stand liegt auf
-   `claude/muttenz-charging-analysis-44bv84` → auf GitHub einen Pull Request nach `main`
-   erstellen und mergen. (Alternativ vorübergehend den Feature-Branch einstellen, siehe
-   `DEPLOY_BRANCH` bzw. Add-on-Option `branch`.)
+1. **Der Pi folgt dem Branch `main`.** Jeder neue Commit auf `main` wird innert etwa zwei
+   Minuten geprüft und ausgerollt. Arbeit auf einem anderen Branch erreicht den Pi erst nach
+   dem Merge nach `main` (oder vorübergehend über `DEPLOY_BRANCH` bzw. die Add-on-Option
+   `branch`).
 2. **Das Repo ist öffentlich.** Der Pi holt den Code ohne Schlüssel. `config.toml` (lokale
    Einstellungen) liegt nur auf dem Pi und wird nie überschrieben.
 
@@ -117,10 +117,6 @@ curl -sI http://127.0.0.1:8099/reports/charging/ | head -1      # HTTP/1.0 200 O
 sudo -u ladestatistik python3 -m ladestatistik -c config.toml health
 ```
 
-Ist der Code noch nicht in `main` gemergt: beim `git clone` `--branch
-claude/muttenz-charging-analysis-44bv84` verwenden und denselben Branch in
-`/etc/default/ladestatistik` als `DEPLOY_BRANCH` eintragen (gilt auch für B).
-
 Einstellungen für das Auto-Deploy stehen in `/etc/default/ladestatistik` (Branch, Modus).
 Der Webserver lauscht nur auf `127.0.0.1:8099`. Läuft `cloudflared` in einem Docker-Container
 ohne Host-Netzwerk, in `deploy/systemd/ladestatistik-web.service` `--host 0.0.0.0` setzen
@@ -161,13 +157,12 @@ startet die Dienste und rollt neue Commits selbst aus (Auto-Deploy eingebaut).
    done
    ls    # config.yaml  build.yaml  Dockerfile  supervisor.py
    ```
-   Solange der Code noch nicht in `main` ist, in der URL `main` durch
-   `claude/muttenz-charging-analysis-44bv84` ersetzen. Diese vier Dateien aktualisieren
+   Diese vier Dateien aktualisieren
    sich nicht von selbst: Ändern sie sich im Repo (neue Version in `config.yaml`), den
    Schritt wiederholen und das Add-on unter *Info* neu bauen („Rebuild“).
 2. Einstellungen → Add-ons → Add-on-Store → ⋮ → **„Nach Updates suchen“** → unter
    „Lokale Add-ons“ **Ladestatistik Muttenz** → *Installieren* (baut das Image, einige Minuten).
-3. Reiter *Konfiguration*: `branch: main` (bzw. vorübergehend den Feature-Branch),
+3. Reiter *Konfiguration*: `branch: main`,
    `poll_seconds: 120`. Reiter *Info*: „Beim Booten starten“ an → *Starten*.
 4. Reiter *Protokoll*: `Dienste gestartet (Stand abc1234)`.
 5. Lokal testen: `http://<ha-ip>:8099/reports/charging/`. In der Seitenleiste von Home
