@@ -1,0 +1,181 @@
+# PV-Vorhersage – Solcast-Vorhersage aus EVCC und Vergleich mit dem gemessenen Ertrag, für
+# den Reiter "PV-Vorhersage" (homeassistant/dashboards/pv_view.yaml). Doku: docs/pv-vorhersage.md
+#
+# EVCC holt die Vorhersage bei Solcast. Dieses Paket liest sie aus dem Zustand von EVCC auf
+# demselben Gerät (http://localhost:7070/api/state, ohne Anmeldung, alle 5 Minuten). Solcast
+# selbst wird von Home Assistant nie abgefragt – das Tageskontingent bleibt bei EVCC.
+#
+# Der gemessene Ertrag kommt vom bestehenden Zähler:
+#   sensor.smartme_pv_leistung   PV-Leistung in W
+#   sensor.smartme_pv_energie    Zählerstand in kWh; er läuft mit der Produktion ins Negative
+#
+# Tagesvergleich: Um 00:10 Uhr wird die Vorhersage für den Tag festgehalten ("PV
+# Tagesvorhersage"), um 23:58 Uhr der Ertrag des Tages damit verglichen.
+#
+# Einbinden über  homeassistant: packages: !include_dir_named packages
+# Nach Änderungen: Entwicklerwerkzeuge -> YAML -> "REST-Entitäten" und "Template-Entitäten"
+# neu laden. Ein Neustart ist nicht nötig.
+
+rest:
+  - resource: http://localhost:7070/api/state
+    scan_interval: 300
+    timeout: 15
+    sensor:
+      - name: PV Vorhersage heute
+        unique_id: pv_vorhersage_heute
+        icon: mdi:weather-sunny
+        unit_of_measurement: kWh
+        state_class: measurement
+        value_template: "{{ (value_json.forecast.solar.today.energy / 1000) | round(1) }}"
+        availability: >-
+          {{ value_json is defined and value_json.forecast is defined
+             and value_json.forecast.solar is defined and value_json.forecast.solar.today is defined
+             and value_json.forecast.solar.today.energy is defined
+             and value_json.forecast.solar.today.energy is not none }}
+      - name: PV Vorhersage morgen
+        unique_id: pv_vorhersage_morgen
+        icon: mdi:weather-partly-cloudy
+        unit_of_measurement: kWh
+        state_class: measurement
+        value_template: "{{ (value_json.forecast.solar.tomorrow.energy / 1000) | round(1) }}"
+        availability: >-
+          {{ value_json is defined and value_json.forecast is defined
+             and value_json.forecast.solar is defined and value_json.forecast.solar.tomorrow is defined
+             and value_json.forecast.solar.tomorrow.energy is defined
+             and value_json.forecast.solar.tomorrow.energy is not none }}
+      - name: PV Vorhersage übermorgen
+        unique_id: pv_vorhersage_ubermorgen
+        icon: mdi:weather-partly-cloudy
+        unit_of_measurement: kWh
+        state_class: measurement
+        value_template: "{{ (value_json.forecast.solar.dayAfterTomorrow.energy / 1000) | round(1) }}"
+        availability: >-
+          {{ value_json is defined and value_json.forecast is defined
+             and value_json.forecast.solar is defined
+             and value_json.forecast.solar.dayAfterTomorrow is defined
+             and value_json.forecast.solar.dayAfterTomorrow.energy is defined
+             and value_json.forecast.solar.dayAfterTomorrow.energy is not none }}
+      # Vorhersage für die laufende Viertelstunde. Die Reihe von EVCC besteht aus Einträgen
+      # [Zeit in Sekunden, Leistung in W] im Abstand von 15 Minuten.
+      - name: PV Vorhersage Leistung
+        unique_id: pv_vorhersage_leistung
+        icon: mdi:solar-power-variant-outline
+        unit_of_measurement: W
+        device_class: power
+        state_class: measurement
+        value_template: >-
+          {% set jetzt = now().timestamp() %}
+          {% set ns = namespace(wert=0) %}
+          {% for p in value_json.forecast.solar.timeseries %}
+          {% if p[0] <= jetzt %}{% set ns.wert = p[1] %}{% endif %}
+          {% endfor %}
+          {{ ns.wert | round(0) }}
+        availability: >-
+          {{ value_json is defined and value_json.forecast is defined
+             and value_json.forecast.solar is defined
+             and value_json.forecast.solar.timeseries is defined
+             and value_json.forecast.solar.timeseries | count > 0
+             and value_json.forecast.solar.timeseries[0][0] <= now().timestamp()
+             and value_json.forecast.solar.timeseries[-1][0] + 900 > now().timestamp() }}
+      # Verhältnis von gemessenem Ertrag zur Vorhersage, wie EVCC es aus den letzten Tagen
+      # berechnet (100 % = die Vorhersage trifft im Mittel zu)
+      - name: PV Vorhersage Faktor EVCC
+        unique_id: pv_vorhersage_faktor_evcc
+        icon: mdi:scale-balance
+        unit_of_measurement: "%"
+        state_class: measurement
+        value_template: "{{ (value_json.forecast.solar.scale * 100) | round(1) }}"
+        availability: >-
+          {{ value_json is defined and value_json.forecast is defined
+             and value_json.forecast.solar is defined and value_json.forecast.solar.scale is defined
+             and value_json.forecast.solar.scale is not none }}
+
+template:
+  # Der Zähler läuft mit der Produktion ins Negative; gespiegelt ergibt er einen
+  # aufsteigenden Ertragszähler (für die Statistik "Ertrag pro Tag").
+  - sensor:
+      - name: PV Ertrag Zähler
+        unique_id: pv_ertrag_zahler
+        icon: mdi:counter
+        unit_of_measurement: kWh
+        device_class: energy
+        state_class: total_increasing
+        state: "{{ (states('sensor.smartme_pv_energie') | float(0) * -1) | round(3) }}"
+        availability: "{{ has_value('sensor.smartme_pv_energie') }}"
+      - name: PV Ertrag heute
+        unique_id: pv_ertrag_heute
+        icon: mdi:solar-power
+        unit_of_measurement: kWh
+        state_class: measurement
+        state: >-
+          {{ (states('sensor.pv_ertrag_zahler') | float(0)
+              - states('sensor.pv_zahler_tagesbeginn') | float(0)) | round(1) }}
+        availability: >-
+          {{ has_value('sensor.pv_ertrag_zahler') and has_value('sensor.pv_zahler_tagesbeginn') }}
+
+  # Zählerstand um Mitternacht. Beim ersten Einrichten zählt der Stand von dann; der
+  # "Ertrag heute" beginnt an diesem Tag also erst ab dem Einrichten. Die Auslöser "Start"
+  # und "neu geladen" füllen einen leeren Wert sofort; ein vorhandener bleibt stehen.
+  - trigger:
+      - platform: time
+        at: "00:00:00"
+      - platform: state
+        entity_id: sensor.pv_ertrag_zahler
+      - platform: homeassistant
+        event: start
+      - platform: event
+        event_type: event_template_reloaded
+    sensor:
+      - name: PV Zähler Tagesbeginn
+        unique_id: pv_zahler_tagesbeginn
+        icon: mdi:counter
+        unit_of_measurement: kWh
+        state: >-
+          {% set neu = states('sensor.pv_ertrag_zahler') %}
+          {% set alt = this.state if this is defined and this is not none else 'unknown' %}
+          {% set leer = alt in ('unknown', 'unavailable', 'None', '') %}
+          {% if neu not in ('unknown', 'unavailable') and (trigger.platform == 'time' or leer) %}{{ neu | float }}{% else %}{{ alt }}{% endif %}
+
+  # Vorhersage für den Tag, wie sie um 00:10 Uhr vorliegt. EVCC aktualisiert "heute" im Lauf
+  # des Tages; für einen fairen Vergleich zählt der Stand vom Tagesbeginn.
+  - trigger:
+      - platform: time
+        at: "00:10:00"
+      - platform: state
+        entity_id: sensor.pv_vorhersage_heute
+      - platform: homeassistant
+        event: start
+      - platform: event
+        event_type: event_template_reloaded
+    sensor:
+      - name: PV Tagesvorhersage
+        unique_id: pv_tagesvorhersage
+        icon: mdi:calendar-today
+        unit_of_measurement: kWh
+        state_class: measurement
+        state: >-
+          {% set neu = states('sensor.pv_vorhersage_heute') %}
+          {% set alt = this.state if this is defined and this is not none else 'unknown' %}
+          {% set leer = alt in ('unknown', 'unavailable', 'None', '') %}
+          {% if neu not in ('unknown', 'unavailable') and (trigger.platform == 'time' or leer) %}{{ neu | float }}{% else %}{{ alt }}{% endif %}
+
+  # Ergebnis des Tages: Ertrag in Prozent der Tagesvorhersage (ein Wert pro Tag, 23:58 Uhr)
+  - trigger:
+      - platform: time
+        at: "23:58:00"
+    sensor:
+      - name: PV Ertrag gegenüber Vorhersage
+        unique_id: pv_ertrag_gegenuber_vorhersage
+        icon: mdi:target
+        unit_of_measurement: "%"
+        state_class: measurement
+        state: >-
+          {% set v = states('sensor.pv_tagesvorhersage') | float(0) %}
+          {% set e = states('sensor.pv_ertrag_heute') | float(0) %}
+          {{ (100 * e / v) | round(0) if v > 0 else 0 }}
+        availability: >-
+          {{ states('sensor.pv_tagesvorhersage') | float(0) > 0 and has_value('sensor.pv_ertrag_heute') }}
+        attributes:
+          datum: "{{ now().date().isoformat() }}"
+          ertrag_kwh: "{{ states('sensor.pv_ertrag_heute') | float(0) }}"
+          vorhersage_kwh: "{{ states('sensor.pv_tagesvorhersage') | float(0) }}"

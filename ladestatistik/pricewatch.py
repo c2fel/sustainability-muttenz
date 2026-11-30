@@ -24,12 +24,15 @@ from __future__ import annotations
 import datetime as dt
 import html as htmllib
 import json
+import math
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
 from . import http
+from .tariffs import TZ
 
 NUM = r"(\d+(?:[.,]\d+)?)"
 
@@ -188,10 +191,66 @@ def fetch_all(sources=SOURCES) -> dict:
     return out
 
 
-def save_snapshot(result: dict, directory: Path) -> Path:
+def _now() -> dt.datetime:
+    return dt.datetime.now(TZ)
+
+
+def _clean_source(res) -> dict | None:
+    """Ein Eintrag des Snapshots, auf brauchbare Typen reduziert (``None`` = unbrauchbar)."""
+    if not isinstance(res, dict):
+        return None
+    out = {k: res[k] for k in ("operator", "url", "fetched_at", "error", "failed", "failed_at")
+           if isinstance(res.get(k), str)}
+    values = res.get("values")
+    if isinstance(values, dict):
+        out["values"] = {str(k): v for k, v in values.items()
+                         if isinstance(v, (int, float)) and not isinstance(v, bool)
+                         and math.isfinite(v)}
+    return out
+
+
+def latest_snapshot(directory: Path) -> tuple[str, dict] | None:
+    """Neuester brauchbarer Snapshot: ``(Datum, {quelle: {values, error, url, …}})``.
+    Unlesbare oder fremd aufgebaute Dateien werden übergangen."""
+    for path in sorted(directory.glob("*.json"), reverse=True):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        clean = {str(k): c for k, c in ((k, _clean_source(v)) for k, v in data.items())
+                 if c is not None}
+        if clean:
+            return path.stem, clean
+    return None
+
+
+def merge_snapshot(previous: dict, result: dict) -> dict:
+    """Ein misslungener Abruf verdrängt den letzten guten Stand einer Quelle nicht: Die
+    alten Werte bleiben, der Fehler steht in ``failed``/``failed_at`` daneben."""
+    out = {}
+    for sid, res in result.items():
+        old = previous.get(sid)
+        if isinstance(res, dict) and res.get("error") and old and old.get("values") \
+                and not old.get("error"):
+            out[sid] = {**{k: v for k, v in old.items() if k not in ("failed", "failed_at")},
+                        "failed": str(res["error"]), "failed_at": res.get("fetched_at")}
+        else:
+            out[sid] = res
+    return out
+
+
+def save_snapshot(result: dict, directory: Path, day: str | None = None) -> Path:
+    """Speichert den Abruf als ``<Datum>.json`` (ein Snapshot pro Tag, der letzte gilt).
+    Das Datum ist das lokale (Europe/Zurich), auch wenn die Systemuhr in UTC läuft."""
     directory.mkdir(parents=True, exist_ok=True)
-    path = directory / f"{dt.date.today().isoformat()}.json"
-    path.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+    previous = (latest_snapshot(directory) or ("", {}))[1]
+    path = directory / f"{day or _now().date().isoformat()}.json"
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(merge_snapshot(previous, result), ensure_ascii=False, indent=1),
+                   encoding="utf-8")
+    os.replace(tmp, path)
     return path
 
 
@@ -199,13 +258,18 @@ def compare(specs: list[dict], result: dict) -> list[dict]:
     """Vergleicht pro EVSE-Gruppe den neuesten Eintrag aus ``tarife.toml`` (auch offene
     Einträge ohne Preis) mit den gescrapten Werten."""
     latest: dict[tuple, dict] = {}
+    newest: dict[tuple, dict] = {}
     for spec in specs:
         key = tuple(spec["evse_ids"])
         vf = str(spec.get("valid_from") or "")
         if spec.get("watch") and (key not in latest or vf >= str(latest[key].get("valid_from") or "")):
             latest[key] = spec
+        if key not in newest or vf >= str(newest[key].get("valid_from") or ""):
+            newest[key] = spec
     rows = []
-    for spec in latest.values():
+    for key, spec in latest.items():
+        if newest[key].get("use_api"):      # aufgehoben: es gilt der Preis der BFE-API
+            continue
         for field, ref in spec["watch"].items():
             src, _, k = ref.partition(":")
             r = result.get(src, {})

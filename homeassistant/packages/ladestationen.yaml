@@ -1,0 +1,177 @@
+# Ladestationen in der Umgebung – Sensoren für den Reiter "Ladestationen"
+# (homeassistant/dashboards/ladestationen_view.yaml). Doku: docs/ladestationen-home-assistant.md
+#
+# Das Paket liest zwei kleine Dateien, die das Add-on "Ladestatistik Muttenz" auf demselben
+# Gerät schreibt (kein Abruf ins Internet, keine Zugangsdaten):
+#   status.json      Belegung jetzt – schreibt der Collector nach jedem Abruf
+#   kennzahlen.json  Auslastung, Preisklassen, Katalog, Tarife – alle 15 Minuten
+# "local-ladestatistik" ist der Name des Add-ons im internen Netz von Home Assistant.
+#
+# Drei Zonen nach Luftlinie, ohne Überlappung (Grenzen in der config.toml des Add-ons):
+#   Nah       näher als 300 m
+#   Umgebung  300 m bis und mit 1000 m
+#   Gemeinde  alle übrigen Ladepunkte der Gemeinde
+# Belegung  = belegte von den betriebsbereiten Ladepunkten, jetzt (in Prozent)
+# Auslastung = dasselbe über die Zeit, höchstens die letzten 28 Tage
+#
+# Sind die Dateien älter als 15 Minuten (Status) bzw. 1 Stunde (Kennzahlen), werden die
+# Sensoren "nicht verfügbar" statt einen alten Stand zu zeigen. Eine Zone ohne
+# betriebsbereiten Ladepunkt mit aktuellem Status ist ebenfalls "nicht verfügbar" (nicht 0).
+#
+# Standorte, Preisklassen und Änderungen im Katalog stehen als Listen in Attributen; der
+# Reiter baut daraus Tabellen. Ein neuer Standort erscheint dort von selbst.
+#
+# Einbinden über  homeassistant: packages: !include_dir_named packages
+# Nach Änderungen: Entwicklerwerkzeuge -> YAML -> "REST-Entitäten" neu laden.
+
+rest:
+  - resource: http://local-ladestatistik:8099/reports/charging/data/status.json
+    scan_interval: 60
+    timeout: 10
+    sensor:
+      - name: Ladestationen Nah Belegung
+        unique_id: ladestationen_nah_belegung
+        icon: mdi:ev-station
+        unit_of_measurement: "%"
+        state_class: measurement
+        value_template: "{{ value_json.zonen.nah.belegt_pct }}"
+        availability: >-
+          {{ value_json is defined and value_json.zonen is defined and value_json.zonen.nah is defined and value_json.zonen.nah.belegt_pct is defined
+             and value_json.zonen.nah.belegt_pct is not none
+             and (now().timestamp() - value_json.generated_at) < 900 }}
+        json_attributes_path: "$.zonen.nah"
+        json_attributes: [total, frei, belegt, reserviert, ausser_betrieb, unbekannt, text]
+      - name: Ladestationen Umgebung Belegung
+        unique_id: ladestationen_umgebung_belegung
+        icon: mdi:ev-station
+        unit_of_measurement: "%"
+        state_class: measurement
+        value_template: "{{ value_json.zonen.umgebung.belegt_pct }}"
+        availability: >-
+          {{ value_json is defined and value_json.zonen is defined and value_json.zonen.umgebung is defined and value_json.zonen.umgebung.belegt_pct is defined
+             and value_json.zonen.umgebung.belegt_pct is not none
+             and (now().timestamp() - value_json.generated_at) < 900 }}
+        json_attributes_path: "$.zonen.umgebung"
+        json_attributes: [total, frei, belegt, reserviert, ausser_betrieb, unbekannt, text]
+      - name: Ladestationen Gemeinde Belegung
+        unique_id: ladestationen_gemeinde_belegung
+        icon: mdi:ev-station
+        unit_of_measurement: "%"
+        state_class: measurement
+        value_template: "{{ value_json.zonen.gemeinde.belegt_pct }}"
+        availability: >-
+          {{ value_json is defined and value_json.zonen is defined and value_json.zonen.gemeinde is defined and value_json.zonen.gemeinde.belegt_pct is defined
+             and value_json.zonen.gemeinde.belegt_pct is not none
+             and (now().timestamp() - value_json.generated_at) < 900 }}
+        json_attributes_path: "$.zonen.gemeinde"
+        json_attributes: [total, frei, belegt, reserviert, ausser_betrieb, unbekannt, text]
+      # Trägt die Liste der Standorte (Nah und Umgebung) mit dem Stand von jetzt
+      - name: Ladestationen Standorte jetzt
+        unique_id: ladestationen_standorte_jetzt
+        icon: mdi:map-marker-radius
+        unit_of_measurement: "Standorte"
+        state_class: measurement
+        value_template: "{{ value_json.sites | count }}"
+        availability: >-
+          {{ value_json is defined and value_json.sites is defined
+             and value_json.sites is not none
+             and (now().timestamp() - value_json.generated_at) < 900 }}
+        json_attributes: [sites, grenzen]
+
+  - resource: http://local-ladestatistik:8099/reports/charging/data/kennzahlen.json
+    scan_interval: 300
+    timeout: 10
+    sensor:
+      - name: Ladestationen Nah Auslastung
+        unique_id: ladestationen_nah_auslastung
+        icon: mdi:chart-donut
+        unit_of_measurement: "%"
+        state_class: measurement
+        value_template: "{{ value_json.zonen.nah.auslastung_pct }}"
+        availability: >-
+          {{ value_json is defined and value_json.zonen is defined and value_json.zonen.nah is defined and value_json.zonen.nah.auslastung_pct is defined
+             and value_json.zonen.nah.auslastung_pct is not none
+             and (now().timestamp() - value_json.generated_at) < 3600 }}
+        json_attributes_path: "$.zonen.nah"
+        json_attributes: [ladepunkte, standorte, ladevorgaenge, ladevorgaenge_pro_tag, standzeit_median_min, anteil_alle_belegt_pct]
+      - name: Ladestationen Umgebung Auslastung
+        unique_id: ladestationen_umgebung_auslastung
+        icon: mdi:chart-donut
+        unit_of_measurement: "%"
+        state_class: measurement
+        value_template: "{{ value_json.zonen.umgebung.auslastung_pct }}"
+        availability: >-
+          {{ value_json is defined and value_json.zonen is defined and value_json.zonen.umgebung is defined and value_json.zonen.umgebung.auslastung_pct is defined
+             and value_json.zonen.umgebung.auslastung_pct is not none
+             and (now().timestamp() - value_json.generated_at) < 3600 }}
+        json_attributes_path: "$.zonen.umgebung"
+        json_attributes: [ladepunkte, standorte, ladevorgaenge, ladevorgaenge_pro_tag, standzeit_median_min, anteil_alle_belegt_pct]
+      - name: Ladestationen Gemeinde Auslastung
+        unique_id: ladestationen_gemeinde_auslastung
+        icon: mdi:chart-donut
+        unit_of_measurement: "%"
+        state_class: measurement
+        value_template: "{{ value_json.zonen.gemeinde.auslastung_pct }}"
+        availability: >-
+          {{ value_json is defined and value_json.zonen is defined and value_json.zonen.gemeinde is defined and value_json.zonen.gemeinde.auslastung_pct is defined
+             and value_json.zonen.gemeinde.auslastung_pct is not none
+             and (now().timestamp() - value_json.generated_at) < 3600 }}
+        json_attributes_path: "$.zonen.gemeinde"
+        json_attributes: [ladepunkte, standorte, ladevorgaenge, ladevorgaenge_pro_tag, standzeit_median_min, anteil_alle_belegt_pct]
+      # Tragen die Listen für die Tabellen im Reiter
+      - name: Ladestationen Standorte
+        unique_id: ladestationen_standorte
+        icon: mdi:map-marker-multiple
+        unit_of_measurement: "Standorte"
+        state_class: measurement
+        value_template: "{{ value_json.standorte | count }}"
+        availability: >-
+          {{ value_json is defined and value_json.standorte is defined
+             and value_json.standorte is not none
+             and (now().timestamp() - value_json.generated_at) < 3600 }}
+        json_attributes: [standorte, fenster_tage, seit, grenzen]
+      - name: Ladestationen Preisklassen
+        unique_id: ladestationen_preisklassen
+        icon: mdi:cash-multiple
+        unit_of_measurement: "Klassen"
+        state_class: measurement
+        value_template: "{{ value_json.preisklassen | count }}"
+        availability: >-
+          {{ value_json is defined and value_json.preisklassen is defined
+             and value_json.preisklassen is not none
+             and (now().timestamp() - value_json.generated_at) < 3600 }}
+        json_attributes: [preisklassen, preis_basis]
+      - name: Ladestationen Ladepunkte im Katalog
+        unique_id: ladestationen_ladepunkte_im_katalog
+        icon: mdi:map-marker-plus
+        unit_of_measurement: "Ladepunkte"
+        state_class: measurement
+        value_template: "{{ value_json.katalog.ladepunkte }}"
+        availability: >-
+          {{ value_json is defined and value_json.katalog is defined and value_json.katalog.ladepunkte is defined
+             and value_json.katalog.ladepunkte is not none
+             and (now().timestamp() - value_json.generated_at) < 3600 }}
+        json_attributes_path: "$.katalog"
+        json_attributes: [standorte, neu, weg]
+      - name: Ladestationen Tarife zu prüfen
+        unique_id: ladestationen_tarife_zu_prufen
+        icon: mdi:tag-search-outline
+        unit_of_measurement: "Gruppen"
+        state_class: measurement
+        value_template: "{{ value_json.tarife.zu_pruefen }}"
+        availability: >-
+          {{ value_json is defined and value_json.tarife is defined and value_json.tarife.zu_pruefen is defined
+             and value_json.tarife.zu_pruefen is not none
+             and (now().timestamp() - value_json.generated_at) < 3600 }}
+        json_attributes_path: "$.tarife"
+        json_attributes: [gruppen, api, bestaetigt, ungeprueft, abweichung, fehlen]
+      - name: Ladestationen Tarife ohne Preis
+        unique_id: ladestationen_tarife_ohne_preis
+        icon: mdi:tag-off-outline
+        unit_of_measurement: "Gruppen"
+        state_class: measurement
+        value_template: "{{ value_json.tarife.fehlen }}"
+        availability: >-
+          {{ value_json is defined and value_json.tarife is defined and value_json.tarife.fehlen is defined
+             and value_json.tarife.fehlen is not none
+             and (now().timestamp() - value_json.generated_at) < 3600 }}

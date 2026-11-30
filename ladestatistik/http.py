@@ -11,7 +11,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 
-from . import USER_AGENT
+from . import user_agent
 
 log = logging.getLogger(__name__)
 
@@ -42,7 +42,7 @@ def get(url: str, params: dict | None = None, timeout: float = 60.0,
     req = urllib.request.Request(url, headers={
         "Accept": accept,
         "Accept-Encoding": "gzip",
-        "User-Agent": USER_AGENT,
+        "User-Agent": user_agent(),
     })
     delay = 2.0
     for attempt in range(retries + 1):

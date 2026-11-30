@@ -1,4 +1,4 @@
-# Reiter "Gaskessel" (Hoval TTE-GW) für das Dashboard "Heizung" – nur Standardkarten.
+# Reiter "Gaskessel" (Hoval TTE-GW) für das Dashboard "Jumut AG" – nur Standardkarten.
 # Einfügen in ein bestehendes, in der HA-Oberfläche angelegtes Dashboard:
 #   python3 tools/ha_dashboard_view.py /config/.storage/lovelace.dashboard_heizung \
 #       homeassistant/dashboards/gaskessel_view.yaml      (danach: ha core restart)

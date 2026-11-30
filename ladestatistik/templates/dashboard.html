@@ -209,6 +209,7 @@ dl.facts dd { margin: 0; overflow-wrap: anywhere; }
   const meter = (v) => v == null ? '–' : `<span class="meter"><span class="track"><span class="fill" style="width:${Math.min(100, v * 100)}%"></span></span>${pct(v)}</span>`;
   const shortId = (id) => { const p = id.split('*'); return p.length > 2 ? p.slice(2).join('*') : id; };
   const ORIGIN = { api: 'BFE-API', manual: 'manuell erfasst' };
+  const safeUrl = (u) => (typeof u === 'string' && /^https?:\/\//i.test(u)) ? u : '';
   const originBadge = (o, verified, conf) => {
     if (!o) return '<span class="badge">Tarif offen</span>';
     if (o !== 'manual') return `<span class="badge">${ORIGIN[o]}</span>`;
@@ -345,7 +346,7 @@ dl.facts dd { margin: 0; overflow-wrap: anywhere; }
   }
   $('site-cards').innerHTML = focusSites.map((s) => {
     const evs = s.evse_ids.map((id) => evById[id]).filter(Boolean);
-    const tariff = s.tariff ? `${esc(s.tariff)} ${originBadge(s.tariff_origin, s.tariff_verified, s.tariff_confidence)}${s.tariff_source ? `<div class="muted small">Quelle: ${s.tariff_url ? `<a href="${esc(s.tariff_url)}" rel="noopener">${esc(s.tariff_source)}</a>` : esc(s.tariff_source)}</div>` : ''}${s.tariff_mixed ? '<div class="muted small">Ladepunkte mit unterschiedlichen Tarifen</div>' : ''}` : originBadge(null);
+    const tariff = s.tariff ? `${esc(s.tariff)} ${originBadge(s.tariff_origin, s.tariff_verified, s.tariff_confidence)}${s.tariff_source ? `<div class="muted small">Quelle: ${safeUrl(s.tariff_url) ? `<a href="${esc(safeUrl(s.tariff_url))}" rel="noopener noreferrer" target="_blank">${esc(s.tariff_source)}</a>` : esc(s.tariff_source)}</div>` : ''}${s.tariff_mixed ? '<div class="muted small">Ladepunkte mit unterschiedlichen Tarifen</div>' : ''}` : originBadge(null);
     const ref = refs.map((r) => `${refName(r)} CHF ${chf(s.ref_prices[r.id])}`).join(' · ');
     return `<section class="card">
       <div class="site-head"><h3>${esc(s.site_name)}</h3><span class="dist">${nf(s.distance_m)} m Luftlinie</span></div>

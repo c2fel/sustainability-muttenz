@@ -21,7 +21,7 @@ ingress:
   # der API-Dienst bekommt Anfragen auf /api/... und muss diesen Präfix kennen.
   # - hostname: stats.jumut.ch
   #   path: ^/api/
-  #   service: http://localhost:8100
+  #   service: http://localhost:8101
 
   # Web-Root: / (Übersicht), /reports/charging/ (Ladestatistik), künftige /reports/*
   - hostname: stats.jumut.ch

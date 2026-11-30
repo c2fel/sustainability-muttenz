@@ -1,4 +1,4 @@
-# Strom & Heizstäbe: erster Reiter im Dashboard „Heizung“
+# Strom & Heizstäbe: erster Reiter im Dashboard „Jumut AG“
 
 Der Reiter zeigt, was die PV-Anlage gerade liefert, was aus dem Netz kommt oder eingespeist
 wird, und was die beiden Heizstäbe (Askoheat) tun.

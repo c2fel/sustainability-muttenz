@@ -162,17 +162,23 @@ startet die Dienste und rollt neue Commits selbst aus (Auto-Deploy eingebaut).
    ls    # config.yaml  build.yaml  Dockerfile  supervisor.py
    ```
    Solange der Code noch nicht in `main` ist, in der URL `main` durch
-   `claude/muttenz-charging-analysis-44bv84` ersetzen.
+   `claude/muttenz-charging-analysis-44bv84` ersetzen. Diese vier Dateien aktualisieren
+   sich nicht von selbst: Ändern sie sich im Repo (neue Version in `config.yaml`), den
+   Schritt wiederholen und das Add-on unter *Info* neu bauen („Rebuild“).
 2. Einstellungen → Add-ons → Add-on-Store → ⋮ → **„Nach Updates suchen“** → unter
    „Lokale Add-ons“ **Ladestatistik Muttenz** → *Installieren* (baut das Image, einige Minuten).
 3. Reiter *Konfiguration*: `branch: main` (bzw. vorübergehend den Feature-Branch),
    `poll_seconds: 120`. Reiter *Info*: „Beim Booten starten“ an → *Starten*.
 4. Reiter *Protokoll*: `Dienste gestartet (Stand abc1234)`.
-5. Lokal testen: `http://<ha-ip>:8099/reports/charging/`.
+5. Lokal testen: `http://<ha-ip>:8099/reports/charging/`. In der Seitenleiste von Home
+   Assistant erscheint **„Ladetarife“** (Preise pflegen, Bericht).
+6. Reiter „Ladestationen“ im Dashboard: Paket und Reiter gemäss
+   [ladestationen-home-assistant.md](ladestationen-home-assistant.md#installieren).
 
 Einstellungen und Datenbank: `/addon_configs/local_ladestatistik/` (`config.toml`, `data/`,
-`site/`). Die Tarife kommen aus dem Repo: Änderungen an `tarife.toml` auf GitHub sind nach
-dem nächsten Auto-Deploy aktiv.
+`site/`, `tarife_lokal.json`). Die Tarife kommen aus dem Repo: Änderungen an `tarife.toml`
+auf GitHub sind nach dem nächsten Auto-Deploy aktiv. Was unter „Ladetarife“ bestätigt,
+korrigiert oder ergänzt wird, steht in `tarife_lokal.json` und geht `tarife.toml` vor.
 
 ## 3. Tunnel: `stats.jumut.ch` hinzufügen
 

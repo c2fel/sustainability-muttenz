@@ -226,3 +226,6 @@ data/*.sqlite-*
 data/cache/
 data/pricewatch/
 publish-repo/
+tarife_lokal.json
+tarife_lokal.json.defekt-*
+.publish.lock

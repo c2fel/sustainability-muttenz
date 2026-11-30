@@ -6,6 +6,7 @@ Befehle:
   analyze          Kennzahlen als JSON ausgeben
   publish          Web-Root erzeugen (Übersicht + reports/charging/ mit Dashboard und Daten)
   serve            Web-Root lokal ausliefern (für den Cloudflare-Tunnel)
+  admin            Verwaltungsseite: Tarife bestätigen/korrigieren/ergänzen (Home Assistant)
   tariff-template  Vorlage für manuelle Tarife (tarife.toml) erzeugen/ergänzen
   tariff-check     Preisseiten der Betreiber abrufen und mit tarife.toml vergleichen
   health           Zustand der Datenbank, letzte Polls, Tarifabdeckung
@@ -87,10 +88,13 @@ def cmd_analyze(args) -> int:
 
 
 def cmd_publish(args) -> int:
-    from .publish import publish
-    cfg = _cfg(args)
-    out = publish(db.connect(cfg.db_path), cfg, days=args.days,
-                  out_dir=Path(args.out) if args.out else None)
+    from .publish import publish, run_publish
+    out_dir = Path(args.out) if args.out else None
+    if args.config:
+        out = run_publish(args.config, days=args.days, out_dir=out_dir)
+    else:
+        cfg = _cfg(args)
+        out = publish(db.connect(cfg.db_path), cfg, days=args.days, out_dir=out_dir)
     print(f"Dashboard geschrieben: {out}")
     return 0
 
@@ -99,6 +103,17 @@ def cmd_serve(args) -> int:
     from .serve import serve
     cfg = _cfg(args)
     serve(cfg.out_dir, host=args.host, port=args.port)
+    return 0
+
+
+def cmd_admin(args) -> int:
+    from . import admin
+    if not args.config:
+        print("admin braucht -c config.toml (das Journal liegt neben der Konfiguration)",
+              file=sys.stderr)
+        return 2
+    admin.serve(args.config, host=args.host, port=args.port,
+                allow=tuple(args.allow or [admin.INGRESS_PROXY]))
     return 0
 
 
@@ -249,7 +264,7 @@ def cmd_health(args) -> int:
     return 0
 
 
-def main(argv=None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="ladestatistik", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("-c", "--config", default=None, help="Pfad zu config.toml")
@@ -284,6 +299,14 @@ def main(argv=None) -> int:
     sv.add_argument("--port", type=int, default=8099)
     sv.set_defaults(fn=cmd_serve)
 
+    ad = sub.add_parser("admin", help="Verwaltungsseite für Tarife (Home-Assistant-Ingress)")
+    ad.add_argument("--host", default="127.0.0.1", help="127.0.0.1 (Standard) oder 0.0.0.0")
+    ad.add_argument("--port", type=int, default=8100)
+    ad.add_argument("--allow", action="append", metavar="IP",
+                    help="erlaubte Absenderadresse, mehrfach möglich (Standard: 172.30.32.2 = "
+                         "Ingress-Proxy von Home Assistant; lokal testen: --allow 127.0.0.1)")
+    ad.set_defaults(fn=cmd_admin)
+
     t = sub.add_parser("tariff-template", help="Vorlage für manuelle Tarife")
     t.add_argument("--out", help="Datei ergänzen (z.B. tarife.toml) statt Ausgabe auf stdout")
     t.add_argument("--all", action="store_true", help="auch Standorte mit API-Tarif")
@@ -294,8 +317,11 @@ def main(argv=None) -> int:
 
     h = sub.add_parser("health", help="Zustand der Datenbank")
     h.set_defaults(fn=cmd_health)
+    return p
 
-    args = p.parse_args(argv)
+
+def main(argv=None) -> int:
+    args = build_parser().parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     return args.fn(args)

@@ -101,6 +101,18 @@ class ScopeTest(unittest.TestCase):
             col.conn.close()
 
 
+class DashboardTemplateTest(unittest.TestCase):
+    def test_source_links_are_limited_to_http(self):
+        # Der Bericht läuft über Ingress unter der Adresse von Home Assistant: ein Link mit
+        # anderem Schema (javascript:) dürfte dort nie entstehen.
+        from importlib import resources
+        html = resources.files("ladestatistik").joinpath("templates/dashboard.html").read_text(
+            encoding="utf-8")
+        self.assertNotIn('href="${esc(s.tariff_url)}"', html)
+        self.assertRegex(html, r"const safeUrl = .*\^https\?:")
+        self.assertIn("safeUrl(s.tariff_url)", html)
+
+
 class ServeTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

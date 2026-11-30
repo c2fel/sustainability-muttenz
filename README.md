@@ -8,9 +8,13 @@ Datenquelle ist [ich-tanke-strom.ch](https://www.ich-tanke-strom.ch) des Bundesa
 Energie (BFE): die neue OCPI-API (Standorte, **Tarife**, Live-Status) und die bisherigen
 OICP-Dateien (alle Betreiber). Ein Collector auf dem Raspberry Pi zeichnet den Status
 **aller Ladepunkte in der Gemeinde Muttenz** laufend auf; die Standorte in unmittelbarer
-Nähe (≤ 800 m) werden einzeln im Detail ausgewertet. Fehlende Preise werden manuell in
-[`tarife.toml`](tarife.toml) erfasst. Das Dashboard erscheint unter
-**`https://stats.jumut.ch/reports/charging/`** (über den bestehenden Cloudflare-Tunnel).
+Nähe (bis 1 km) werden einzeln im Detail ausgewertet. Fehlende Preise werden manuell in
+[`tarife.toml`](tarife.toml) erfasst. Auf dem Pi läuft das Ganze als Add-on von Home
+Assistant: ein Reiter „Ladestationen“ zeigt, was jetzt frei ist und wie stark die Standorte
+ausgelastet sind; unter „Ladetarife“ werden Preise bestätigt, korrigiert und ergänzt
+(**[docs/ladestationen-home-assistant.md](docs/ladestationen-home-assistant.md)**).
+Öffentlich kann der Bericht später unter **`https://stats.jumut.ch/reports/charging/`**
+erscheinen (über den bestehenden Cloudflare-Tunnel).
 
 ## Schritt 1: Ladepunkte in der Nähe (Stand 6.11.2026)
 
@@ -48,6 +52,9 @@ python3 -m ladestatistik -c config.toml publish --days 28
 # Web-Root ausliefern (http://127.0.0.1:8099/reports/charging/)
 python3 -m ladestatistik -c config.toml serve
 
+# Tarife bestätigen/korrigieren/ergänzen (http://127.0.0.1:8100/; in Home Assistant: „Ladetarife“)
+python3 -m ladestatistik -c config.toml admin --allow 127.0.0.1
+
 # Zustand prüfen (inkl. welche Tarife noch fehlen)
 python3 -m ladestatistik -c config.toml health
 
@@ -63,7 +70,9 @@ python3 -m unittest discover -s tests
 
 ## Was wird ausgewertet?
 
-* **Nahbereich (≤ 800 m, 5 Standorte / 11 Ladepunkte):** Steckbrief pro Standort
+* **Drei Zonen:** „Nah“ (näher als 300 m), „Umgebung“ (bis 1 km), „Gemeinde“ (der Rest von
+  Muttenz) – Belegung jetzt und Auslastung über die Zeit je Zone.
+* **Umkreis bis 1 km (Nah und Umgebung):** Steckbrief pro Standort
   (Betreiber, Eigentümer, Zugang, Öffnungszeiten, Tarif, OCPI-IDs), Auslastung,
   Ladevorgänge pro Tag, Standzeiten-Verteilung, Heatmap Wochentag × Stunde, Anteil der
   Zeit ohne freien Ladepunkt und ein 7-Tage-Verlauf pro Ladepunkt.
@@ -71,8 +80,11 @@ python3 -m unittest discover -s tests
   Standzeiten und Tarifen.
 * **Tarife:** Kosten von Referenz-Ladevorgängen (Einkauf 1 h, Pendler 9 h, Nacht 12 h)
   inkl. Zeit- und Blockiergebühren – vergleichbar über alle Tarifmodelle.
-* **Preis ↔ Auslastung:** Vergleich der Muttenzer Standorte und Vorher/Nachher-Vergleich
-  bei jeder Tarifänderung (BFE-API oder neuer Eintrag in `tarife.toml`).
+* **Preis ↔ Auslastung:** Auslastung je Preisklasse, Vergleich der Muttenzer Standorte und
+  Vorher/Nachher-Vergleich bei jeder Tarifänderung (BFE-API oder neuer Eintrag in
+  `tarife.toml`).
+* **Neue Ladepunkte:** Der Katalog wird alle sechs Stunden abgeglichen; neue und
+  verschwundene Ladepunkte werden aufgeführt.
 
 Methodik und Grenzen: [docs/methodik.md](docs/methodik.md) ·
 Datenquellen und Nutzungsbedingungen: [docs/datenquellen.md](docs/datenquellen.md)
@@ -90,7 +102,7 @@ Datenquellen und Nutzungsbedingungen: [docs/datenquellen.md](docs/datenquellen.m
 ## Heizung: Hoval-Gaskessel in Home Assistant
 
 Zweiter Teil des Projekts: Der Hoval-Gaskessel wird über das TopTronic-E-Gateway (Modbus TCP,
-nur lesend, gedrosselte Abfrage) in Home Assistant eingebunden. Im Dashboard „Heizung“ zeigt der
+nur lesend, gedrosselte Abfrage) in Home Assistant eingebunden. Im Dashboard „Jumut AG“ zeigt der
 Reiter „Gaskessel“ beide Heizkreise, Heizbetrieb pro Tag, Heiztage pro Jahr, den geschätzten
 Gasverbrauch pro Tag/Monat/Jahr und Heizgradtage. Seit 25.11.2026 an der Anlage in Betrieb.
 Im Reiter „Gaszähler“ (seit 28.11.2026) werden Zählerstände eingetragen, mit der Schätzung
@@ -101,6 +113,8 @@ Anleitung, Befund und Registerliste: **[docs/heizung-hoval.md](docs/heizung-hova
 
 Der erste Reiter des Dashboards, „Strom & Heizstäbe“ (seit 28.11.2026), zeigt PV-Produktion,
 Netz, Eigenverbrauch und die beiden Heizstäbe: **[docs/strom-heizstaebe.md](docs/strom-heizstaebe.md)**.
+Der Reiter „PV-Vorhersage“ (seit 30.11.2026) stellt die Solcast-Vorhersage aus EVCC dem
+gemessenen Ertrag gegenüber: **[docs/pv-vorhersage.md](docs/pv-vorhersage.md)**.
 
 ## Aufbau
 
@@ -113,13 +127,16 @@ ladestatistik/
   collector.py   Polling-Schleife -> SQLite (Status-Intervalle, Tarifversionen)
   analyze.py     Auslastung, Ladevorgänge, Heatmap, Preis-Analyse
   publish.py     Web-Root: Übersicht + reports/charging/ (Dashboard, CSV/JSON)
+  hafeed.py      status.json und kennzahlen.json für Home Assistant
   serve.py       statischer Webserver für stats.jumut.ch (Cache-Header, kein Listing)
   pricewatch.py  Webscraping der Preisseiten (Migrol, Energie 360°, IWB, Shell)
+  tarifpflege.py Preise bestätigen, korrigieren, ergänzen (lokales Journal)
+  admin.py       Seite „Ladetarife“ für Home Assistant (Ingress)
   templates/dashboard.html
 tarife.toml      manuell erfasste Tarife (Preisverlauf, versioniert)
 deploy/          Auto-Deploy, systemd, Docker, Home-Assistant-Add-on, cloudflared, git-publish.sh
-homeassistant/   HA-Pakete, Dashboard-Reiter und Befund für den Hoval-Kessel (Modbus, nur lesen)
-                 sowie Paket und Reiter „Strom & Heizstäbe“
+homeassistant/   HA-Pakete, Dashboard-Reiter und Befund für den Hoval-Kessel (Modbus, nur lesen),
+                 Pakete und Reiter „Strom & Heizstäbe“, „PV-Vorhersage“, „Ladestationen“
 tools/           hoval_probe.py: prüft, welche Hoval-Datenpunkte die Anlage liefert
                  ha_dashboard_view.py: fügt einen Reiter in ein bestehendes HA-Dashboard ein
 docs/            Standorte, Datenquellen, Methodik, Betrieb
@@ -128,12 +145,15 @@ tests/           Unit-Tests (unittest)
 
 ## Nächste Schritte
 
-1. Feature-Branch per Pull Request nach `main` mergen, dann den Pi gemäss
-   [docs/inbetriebnahme.md](docs/inbetriebnahme.md) einrichten und 4–8 Wochen laufen lassen.
-2. [`tarife.toml`](tarife.toml) prüfen: 12 per Webscraping befüllte Einträge vor Ort bzw. in
-   der App kontrollieren und `verified = true` setzen; 8 offene Einträge (eCarUp, MOVE,
-   AVIA VOLT) an der Station per QR-Code erfassen. Dabei auch die MWST der drei
-   BFE-API-Tarife kontrollieren ([datenquellen.md](docs/datenquellen.md#mwst-in-der-bfe-api-prüfen)).
+1. Aufzeichnung 4–8 Wochen laufen lassen (Add-on auf dem Pi, seit 29.11.2026). Der
+   Feature-Branch ist noch nicht nach `main` gemergt; die Add-on-Option `branch` bestimmt,
+   welchem Stand das Add-on folgt.
+2. Preise prüfen, in Home Assistant unter „Ladetarife“: die per Webscraping befüllten
+   Einträge vor Ort bzw. in der App kontrollieren und bestätigen, die offenen (eCarUp, MOVE)
+   an der Station per QR-Code erfassen. Bei den IWB-Ladepunkten meldet die BFE-API
+   inzwischen einen anderen Preis als die Webrecherche – entscheiden, welcher gilt. Dabei
+   auch die MWST der BFE-API-Tarife kontrollieren
+   ([datenquellen.md](docs/datenquellen.md#mwst-in-der-bfe-api-prüfen)).
 3. Zugriff auf `stats.jumut.ch` festlegen (öffentlich oder Cloudflare Access). Vor einer
    öffentlichen Publikation die kommerzielle Nutzung beim BFE abklären
    (ich-tanke-strom@bfe.admin.ch).

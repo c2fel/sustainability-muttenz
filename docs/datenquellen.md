@@ -91,11 +91,17 @@ BFE-Stammdaten ohne Preis; die Shell-Recharge-Karten-API ist aus der Cloud-Umgeb
 
 ### Prüfen
 
+Geprüft wird in Home Assistant unter „Ladetarife“
+([ladestationen-home-assistant.md](ladestationen-home-assistant.md#tarife-pflegen)); `tarife.toml`
+muss dafür nicht bearbeitet werden.
+
 1. Vor Ort bzw. in der App den Ad-hoc-Preis kontrollieren (QR-Code scannen zeigt den Preis vor
-   der Zahlung), bei Abweichung Preis korrigieren, dann `verified = true` setzen.
-2. Offene Einträge (eCarUp, MOVE, AVIA VOLT) an der Station per QR-Code erfassen.
-3. `python -m ladestatistik -c config.toml health` zeigt, wie viele Einträge noch ungeprüft sind;
-   das Dashboard markiert sie mit „manuell, ungeprüft“.
+   der Zahlung), dann den Eintrag bestätigen oder den Preis ändern.
+2. Offene Einträge (eCarUp, MOVE) an der Station per QR-Code nachschlagen und erfassen.
+3. Meldet der Betreiber inzwischen selbst einen Preis über die BFE-API (Stand 29.11.2026: IWB,
+   AVIA VOLT), entscheiden: „Preis der BFE-API verwenden“ oder den recherchierten bestätigen.
+4. Der Reiter „Ladestationen“ und `python -m ladestatistik -c config.toml health` zeigen, wie
+   viele Einträge noch ungeprüft sind; der Bericht markiert sie mit „manuell, ungeprüft“.
 
 ### Preis-Watcher (wiederholtes Webscraping)
 
@@ -121,6 +127,8 @@ mitkontrollieren. Ist der API-Preis falsch, einen manuellen Eintrag erfassen (ha
 ### Webscraping und Nutzungsbedingungen
 
 Abgerufen werden nur öffentliche Preisseiten, einzeln und selten (Erstrecherche einmalig,
-Watcher 4 Abrufe pro Tag), mit identifizierbarem User-Agent. Apps und geschützte Bereiche
+Watcher 4 Abrufe pro Tag). Das Programm nennt sich im User-Agent mit Name und Version
+(`ladestatistik/0.3.0`); eine Kontaktadresse steht nur dabei, wenn sie in `config.toml`
+eingetragen ist (`[collector] user_agent_contact`). Apps und geschützte Bereiche
 (eCarUp, AVIA VOLT, Joya-App) werden nicht automatisiert abgefragt; viele Apps verbieten das
 in ihren Nutzungsbedingungen.

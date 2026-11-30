@@ -7,8 +7,9 @@ und rollt neue Commits automatisch aus:
   alle poll_seconds: git fetch -> neuer Stand? -> Unit-Tests + Probe-Publish
                      -> ok: Dienste neu starten | Fehler: zurück auf alten Stand
 
-Dienste: Collector (Dauerbetrieb), Webserver 0.0.0.0:8099, Publish alle 15 min,
-Preis-Check täglich. Ausgabe im Add-on-Log.
+Dienste: Collector (Dauerbetrieb), Webserver 0.0.0.0:8099 (nur lesend), Verwaltungsseite
+0.0.0.0:8100 (Tarife pflegen; nur für den Ingress-Proxy von Home Assistant), Publish alle
+15 min, Preis-Check täglich. Ausgabe im Add-on-Log.
 
 Pfade: Code in /data/app (Add-on-Daten), Konfiguration und Datenbank in /config
 (= /addon_configs/local_ladestatistik). Für Tests über Umgebungsvariablen änderbar.
@@ -30,6 +31,17 @@ APP = DATA / "app"
 CFG = CONF / "config.toml"
 PUBLISH_EVERY = 15 * 60
 TARIFFCHECK_EVERY = 24 * 3600
+FIRST_CHECK_AFTER = 180          # erster Preis-Check kurz nach dem Start …
+INGRESS_PROXY = "172.30.32.2"    # … Supervisor-Adresse, von der Ingress-Anfragen kommen
+
+SERVICES = {
+    "collect": ["collect"],
+    "serve": ["serve", "--host", "0.0.0.0", "--port", "8099"],
+    "admin": ["admin", "--host", "0.0.0.0", "--port", "8100", "--allow", INGRESS_PROXY],
+}
+# Fällt ein solcher Dienst aus, läuft die Aufzeichnung weiter; er wird einzeln neu gestartet.
+OPTIONAL = {"admin"}
+OPTIONAL_RETRY = 60
 
 opts = {"repository": "https://github.com/c2fel/sustainability-muttenz.git",
         "branch": "main", "poll_seconds": 120}
@@ -72,6 +84,16 @@ def ensure_checkout() -> None:
             time.sleep(60)
 
 
+def sync_remote() -> None:
+    """Eine geänderte Add-on-Option "repository" gilt auch für ein bestehendes Checkout
+    (sonst bliebe die Quelle für immer die des ersten Klonens)."""
+    if not (APP / ".git").exists():
+        return
+    if git("remote", "get-url", "origin", check=False) != opts["repository"]:
+        git("remote", "set-url", "origin", opts["repository"])
+        log(f"Quelle des Codes: {opts['repository']}")
+
+
 def ensure_config() -> None:
     (CONF / "data").mkdir(parents=True, exist_ok=True)
     (CONF / "site").mkdir(parents=True, exist_ok=True)
@@ -83,12 +105,27 @@ def ensure_config() -> None:
         log(f"{CFG} aus dem Beispiel erzeugt")
 
 
-def start_services() -> None:
+def start_service(name: str) -> None:
     base = [sys.executable, "-m", "ladestatistik", "-c", str(CFG)]
-    for name, args in (("collect", ["collect"]),
-                       ("serve", ["serve", "--host", "0.0.0.0", "--port", "8099"])):
-        procs[name] = subprocess.Popen(base + args, cwd=APP)
+    procs[name] = subprocess.Popen(base + SERVICES[name], cwd=APP)
+
+
+def start_services() -> None:
+    for name in SERVICES:
+        start_service(name)
     log(f"Dienste gestartet (Stand {git('rev-parse', '--short', 'HEAD')})")
+
+
+def snapshot_age() -> float:
+    """Sekunden seit dem letzten Abruf der Preisseiten (``inf`` = noch nie)."""
+    files = list((CONF / "data" / "pricewatch").glob("*.json"))
+    return time.time() - max(f.stat().st_mtime for f in files) if files else float("inf")
+
+
+def first_check_delay(age: float) -> float:
+    """Wartezeit bis zum ersten Preis-Check nach dem Start: ein Neustart des Add-ons soll die
+    Preisseiten der Betreiber nicht jedes Mal neu abrufen."""
+    return max(FIRST_CHECK_AFTER, TARIFFCHECK_EVERY - age)
 
 
 def stop_services() -> None:
@@ -101,6 +138,28 @@ def stop_services() -> None:
         except subprocess.TimeoutExpired:
             p.kill()
     procs.clear()
+
+
+def watch_services(now: float, retry_at: dict[str, float]) -> None:
+    """Beendete Dienste neu starten. Fällt ein Dienst aus ``OPTIONAL`` aus, wird nur er
+    nach einer Wartezeit neu gestartet; sonst alle (Collector und Webserver gehören zusammen)."""
+    for name, p in list(procs.items()):
+        if p.poll() is None:
+            continue
+        if name in OPTIONAL:
+            if name not in retry_at:
+                log(f"{name} beendet (Code {p.returncode}) – neuer Versuch in {OPTIONAL_RETRY} s")
+                retry_at[name] = now + OPTIONAL_RETRY
+            elif now >= retry_at[name]:
+                del retry_at[name]
+                start_service(name)
+            continue
+        log(f"{name} beendet (Code {p.returncode}) – Neustart in 10 s")
+        time.sleep(10)
+        stop_services()
+        start_services()
+        retry_at.clear()
+        break
 
 
 def publish() -> bool:
@@ -134,20 +193,16 @@ def main() -> None:
     ensure_checkout()
     if stop:
         return
+    sync_remote()
     ensure_config()
     start_services()
     failed: set[str] = set()
+    retry_at: dict[str, float] = {}
     next_poll = next_publish = time.time() + 5
-    next_check = time.time() + 3600
+    next_check = time.time() + first_check_delay(snapshot_age())
     while not stop:
         now = time.time()
-        for name, p in list(procs.items()):
-            if p.poll() is not None:
-                log(f"{name} beendet (Code {p.returncode}) – Neustart in 10 s")
-                time.sleep(10)
-                stop_services()
-                start_services()
-                break
+        watch_services(now, retry_at)
         if now >= next_poll:
             try:
                 update(failed)
@@ -160,6 +215,7 @@ def main() -> None:
         if now >= next_check:
             run("-m", "ladestatistik", "-c", str(CFG), "tariff-check")
             next_check = now + TARIFFCHECK_EVERY
+            next_publish = now          # Abweichungen gleich in Bericht und Home Assistant zeigen
         time.sleep(1)
     stop_services()
     log("beendet")

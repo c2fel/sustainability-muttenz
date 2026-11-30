@@ -1,0 +1,232 @@
+# Reiter "Ladestationen" für das Dashboard "Jumut AG" – öffentliche Ladestationen in drei
+# Zonen (Nah, Umgebung, übrige Gemeinde): Belegung jetzt und im Verlauf, Auslastung nach
+# Standort und nach Preisklasse, neue Ladepunkte.
+# Nur Standardkarten. Gehört zum Paket homeassistant/packages/ladestationen.yaml und zum
+# Add-on "Ladestatistik Muttenz" (deploy/homeassistant-addon/ladestatistik).
+#
+# Einfügen:
+#   python3 tools/ha_dashboard_view.py /config/.storage/lovelace.dashboard_heizung \
+#       homeassistant/dashboards/ladestationen_view.yaml        (danach: ha core restart)
+# oder ohne Neustart über den Raw-Konfigurationseditor des Dashboards.
+# Doku: docs/ladestationen-home-assistant.md
+title: Ladestationen
+path: ladestationen
+type: sections
+max_columns: 4
+sections:
+  - type: grid
+    cards:
+      - type: heading
+        heading: Belegung jetzt
+        icon: mdi:ev-station
+      - type: gauge
+        entity: sensor.ladestationen_nah_belegung
+        name: Nah
+        min: 0
+        max: 100
+        needle: true
+        severity:
+          green: 0
+          yellow: 50
+          red: 80
+        grid_options:
+          columns: 4
+      - type: gauge
+        entity: sensor.ladestationen_umgebung_belegung
+        name: Umgebung
+        min: 0
+        max: 100
+        needle: true
+        severity:
+          green: 0
+          yellow: 50
+          red: 80
+        grid_options:
+          columns: 4
+      - type: gauge
+        entity: sensor.ladestationen_gemeinde_belegung
+        name: Gemeinde
+        min: 0
+        max: 100
+        needle: true
+        severity:
+          green: 0
+          yellow: 50
+          red: 80
+        grid_options:
+          columns: 4
+      - type: tile
+        entity: sensor.ladestationen_nah_belegung
+        name: Nah · unter 300 m
+        state_content: text
+        grid_options:
+          columns: full
+      - type: tile
+        entity: sensor.ladestationen_umgebung_belegung
+        name: Umgebung · bis 1 km
+        state_content: text
+        grid_options:
+          columns: full
+      - type: tile
+        entity: sensor.ladestationen_gemeinde_belegung
+        name: Übrige Gemeinde
+        state_content: text
+        grid_options:
+          columns: full
+      - type: heading
+        heading: Auslastung über 28 Tage
+        icon: mdi:chart-donut
+      - type: tile
+        entity: sensor.ladestationen_nah_auslastung
+        name: Nah
+      - type: tile
+        entity: sensor.ladestationen_umgebung_auslastung
+        name: Umgebung
+      - type: tile
+        entity: sensor.ladestationen_gemeinde_auslastung
+        name: Gemeinde
+      - type: tile
+        entity: sensor.ladestationen_ladepunkte_im_katalog
+        name: Im Katalog
+      - type: heading
+        heading: Tarife
+        icon: mdi:tag-outline
+      - type: tile
+        entity: sensor.ladestationen_tarife_zu_prufen
+        name: Zu prüfen
+        tap_action:
+          action: navigate
+          navigation_path: /app/local_ladestatistik
+      - type: tile
+        entity: sensor.ladestationen_tarife_ohne_preis
+        name: Ohne Preis
+        tap_action:
+          action: navigate
+          navigation_path: /app/local_ladestatistik
+      - type: markdown
+        content: >
+          **Zonen** nach Luftlinie, ohne Überlappung: Nah = näher als 300 m, Umgebung = 300 m
+          bis 1 km, Gemeinde = alle übrigen Ladepunkte in Muttenz.
+
+
+          **Belegung** = Anteil der betriebsbereiten Ladepunkte, die gerade belegt sind.
+          **Auslastung** = derselbe Anteil über die Zeit, höchstens die letzten 28 Tage.
+
+
+          **Tarife pflegen:** Eine der beiden Kacheln antippen oder in der Seitenleiste
+          «Ladetarife» öffnen. Preise gelten ad hoc, also ohne Abo und ohne Konto, in CHF
+          inkl. MWST.
+
+
+          Datenquelle: ich-tanke-strom.ch, Bundesamt für Energie BFE. Der Status kommt mit
+          ein bis zwei Minuten Verzögerung.
+
+  - type: grid
+    column_span: 3
+    cards:
+      - type: heading
+        heading: Belegung nach Zone
+        icon: mdi:chart-line
+      - type: history-graph
+        title: Belegung in Prozent
+        hours_to_show: 72
+        grid_options:
+          columns: full
+        entities:
+          - entity: sensor.ladestationen_nah_belegung
+            name: Nah
+          - entity: sensor.ladestationen_umgebung_belegung
+            name: Umgebung
+          - entity: sensor.ladestationen_gemeinde_belegung
+            name: Gemeinde
+      - type: statistics-graph
+        title: Mittlere Belegung pro Tag
+        period: day
+        days_to_show: 30
+        chart_type: bar
+        stat_types:
+          - mean
+        grid_options:
+          columns: full
+        entities:
+          - entity: sensor.ladestationen_nah_belegung
+            name: Nah
+          - entity: sensor.ladestationen_umgebung_belegung
+            name: Umgebung
+          - entity: sensor.ladestationen_gemeinde_belegung
+            name: Gemeinde
+      - type: heading
+        heading: Auslastung nach Preisklasse
+        icon: mdi:cash-multiple
+      - type: markdown
+        grid_options:
+          columns: full
+        content: |-
+          {%- set k = 'sensor.ladestationen_preisklassen' -%}
+          {%- set klassen = state_attr(k, 'preisklassen') -%}
+          {%- if klassen %}
+          {%- set ns = namespace(max=1) -%}
+          {%- for c in klassen -%}
+          {%- if c.auslastung_pct is not none and c.auslastung_pct > ns.max -%}{%- set ns.max = c.auslastung_pct -%}{%- endif -%}
+          {%- endfor %}
+          | Preisklasse (CHF/kWh) | Ladepunkte | Standorte | Auslastung | | Ladevorgänge je Ladepunkt und Tag | Standzeit |
+          |---|---:|---:|---:|---|---:|---:|
+          {%- for c in klassen %}
+          | {{ c.klasse }} | {{ c.ladepunkte }} | {{ c.standorte }} | {{ (c.auslastung_pct ~ ' %') if c.auslastung_pct is not none else '–' }} | {{ '█' * ((c.auslastung_pct / ns.max * 20) | round | int) if c.auslastung_pct is not none else '' }} | {{ c.ladevorgaenge_pro_punkt_tag if c.ladevorgaenge_pro_punkt_tag is not none else '–' }} | {{ (c.standzeit_median_min ~ ' min') if c.standzeit_median_min is not none else '–' }} |
+          {%- endfor %}
+
+
+          Preisklasse = Kosten pro kWh für einen typischen Ladevorgang ({{ state_attr(k, 'preis_basis') }}), inklusive Zeit- und Startgebühren. Die obere Grenze gehört zur günstigeren Klasse.
+          Der Balken zeigt die Auslastung im Verhältnis zur höchsten Klasse. «–» = noch zu wenig Daten.
+          {%- else %}
+          Noch keine Kennzahlen. Nach der Installation dauert es einige Minuten, bis die ersten Werte erscheinen.
+          {%- endif %}
+      - type: heading
+        heading: Standorte in Nah und Umgebung
+        icon: mdi:map-marker-multiple
+      - type: markdown
+        grid_options:
+          columns: full
+        content: |-
+          {%- set k = 'sensor.ladestationen_standorte' -%}
+          {%- set orte = state_attr(k, 'standorte') -%}
+          {%- set jetzt = state_attr('sensor.ladestationen_standorte_jetzt', 'sites') or [] -%}
+          {%- set seit = state_attr(k, 'seit') -%}
+          {%- set zonen = {'nah': 'Nah', 'umgebung': 'Umgebung'} -%}
+          {%- if orte %}
+          | Zone | Standort | Distanz | Jetzt | Ladepunkte | Auslastung | Ladevorgänge pro Tag | Standzeit | Tarif (ad hoc) | Preis |
+          |---|---|---:|---|---|---:|---:|---:|---|---|
+          {%- for o in orte %}
+          {%- set l = jetzt | selectattr('key', 'eq', o.key) | list | first | default(none) %}
+          | {{ zonen.get(o.zone, o.zone) }} | {{ o.name | replace('|', '/') }} | {{ o.distanz_m }} m | {{ l.text if l else '–' }} | {{ o.leistung }} | {{ (o.auslastung_pct ~ ' %') if o.auslastung_pct is not none else '–' }} | {{ o.ladevorgaenge_pro_tag if o.ladevorgaenge_pro_tag is not none else '–' }} | {{ (o.standzeit_median_min ~ ' min') if o.standzeit_median_min is not none else '–' }} | {{ o.tarif | replace('|', '/') }} | {{ o.tarif_status }} |
+          {%- endfor %}
+
+
+          Auswertung seit {{ seit[8:10] }}.{{ seit[5:7] }}.{{ seit[0:4] }}, höchstens die letzten 28 Tage.
+          Standzeit = Median der Ladevorgänge. «–» = noch zu wenig Daten.
+          {%- else %}
+          Noch keine Kennzahlen. Nach der Installation dauert es einige Minuten, bis die ersten Werte erscheinen; aussagekräftig wird die Auslastung nach einigen Wochen.
+          {%- endif %}
+      - type: heading
+        heading: Neue und verschwundene Ladepunkte
+        icon: mdi:map-marker-plus
+      - type: markdown
+        grid_options:
+          columns: full
+        content: |-
+          {%- set k = 'sensor.ladestationen_ladepunkte_im_katalog' -%}
+          {%- set neu = state_attr(k, 'neu') or [] -%}
+          {%- set weg = state_attr(k, 'weg') or [] -%}
+          {%- set zonen = {'nah': 'Nah', 'umgebung': 'Umgebung', 'gemeinde': 'Gemeinde'} -%}
+          {%- for n in neu %}
+          - **Neu seit {{ n.seit[8:10] }}.{{ n.seit[5:7] }}.{{ n.seit[0:4] }}:** {{ n.name | replace('|', '/') }}, {{ n.adresse }} – {{ n.distanz_m }} m, Zone {{ zonen.get(n.zone, n.zone) }} ({{ n.betreiber }}, {{ n.evse_id }})
+          {%- endfor %}
+          {%- for w in weg %}
+          - **Nicht mehr gemeldet seit {{ w.seit[8:10] }}.{{ w.seit[5:7] }}.{{ w.seit[0:4] }}:** {{ w.name | replace('|', '/') }}, {{ w.adresse }} – {{ w.distanz_m }} m, Zone {{ zonen.get(w.zone, w.zone) }} ({{ w.betreiber }}, {{ w.evse_id }})
+          {%- endfor %}
+          {%- if not neu and not weg %}
+          In den letzten 30 Tagen ist kein Ladepunkt dazugekommen oder verschwunden.
+          {%- endif %}
+
+
+          Der Katalog des BFE wird alle sechs Stunden abgeglichen. Ein neuer Ladepunkt in der Gemeinde wird von da an aufgezeichnet, erscheint hier und zählt in seiner Zone mit; seinen Preis erfassen Sie unter «Ladetarife».

@@ -14,8 +14,15 @@ municipality = "Muttenz"        # Fallback, falls swisstopo nicht erreichbar ist
 record_municipality = true
 # Optional zusätzlich ein Umkreis in km (0 = aus, nur Gemeinde).
 record_radius_km = 0
-# "Nahbereich": Detailauswertung pro Standort (Steckbrief, Heatmap, 7-Tage-Verlauf).
-focus_radius_m = 800
+# Drei Zonen nach Luftlinie, ohne Überlappung (Reiter „Ladestationen“ in Home Assistant):
+#   Nah       näher als near_radius_m
+#   Umgebung  bis und mit area_radius_m
+#   Gemeinde  alle übrigen aufgezeichneten Ladepunkte
+near_radius_m = 300
+area_radius_m = 1000
+# Detailauswertung pro Standort im Bericht (Steckbrief, Heatmap, 7-Tage-Verlauf):
+# hier = Nah + Umgebung.
+focus_radius_m = 1000
 # Zusätzliche Nahbereichs-Ladepunkte unabhängig von der Distanz:
 focus_evse_ids = [
   # "CH*IWB*E55311", "CH*IWB*E55312",   # IWB Hauptstrasse 2 (1.06 km)
@@ -32,6 +39,9 @@ oicp_interval_s = 120           # ~180 kB gzip pro Abruf
 catalog_interval_s = 21600      # Standorte + Tarife alle 6 h
 max_gap_s = 600                 # längere Lücken = "nicht beobachtet"
 flush_interval_s = 300          # Intervall-Verlängerungen gesammelt schreiben (SD-Karte)
+# Nach aussen nennt sich das Programm nur mit Name und Version. Wer gegenüber BFE und
+# Betreibern erreichbar sein will, trägt hier eine Kontaktadresse (URL oder E-Mail) ein.
+# user_agent_contact = ""
 
 [analysis]
 # "session": Zeitgebühr (TIME) gilt für die ganze Anschlussdauer (CH-Praxis)
@@ -40,6 +50,9 @@ time_mode = "session"
 min_session_s = 300             # kürzere Belegungen = Rauschen
 merge_gap_s = 180               # Unterbrüche < 3 min = gleicher Ladevorgang
 timeline_days = 7               # Verlauf im Nahbereich
+# Preisklassen in CHF/kWh: Grenzen für den Preis eines typischen Ladevorgangs (Einkauf,
+# 1 h, 10 kWh) inklusive Zeit- und Startgebühren. Die Grenze gehört zur günstigeren Klasse.
+price_class_bounds = [0.40, 0.50, 0.60]
 
 # Referenz-Ladevorgänge für den Preisvergleich (weekday: 0 = Montag)
 [[analysis.reference_session]]
@@ -82,6 +95,9 @@ max_power_kw = 150
 # Manuell erfasste Tarife für Ladepunkte ohne Tarif in der BFE-API (versioniert im Repo).
 # Format und Felder: siehe Kopf von tarife.toml.
 manual_file = "tarife.toml"
+# Lokales Journal der Tarifpflege (Seite „Ladetarife“): bestätigte, korrigierte und
+# ergänzte Preise. Liegt neben dieser Datei, nicht im Repo, und geht manual_file vor.
+# local_file = "tarife_lokal.json"
 
 [publish]
 # Web-Root für stats.jumut.ch; der Report liegt unter <out_dir>/<report_path>/

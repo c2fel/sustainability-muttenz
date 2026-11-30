@@ -20,7 +20,10 @@ der Web-Root wird alle 15 Minuten neu erzeugt und lokal auf Port 8099 ausgeliefe
 │     site/reports/charging/         Dashboard + data/*    │
 │ tariff-check (täglich) ──► Betreiber-Preisseiten         │
 │ serve 127.0.0.1:8099 ◄── cloudflared ◄───────────────────┼── stats.jumut.ch
-│ (später API-Dienst :8100 ◄── cloudflared, Pfad /api/ ◄───┼── stats.jumut.ch/api/…)
+│ serve :8099 ◄── Home Assistant (REST-Sensoren, Reiter)   │
+│ admin :8100 ◄── Home Assistant (Ingress, „Ladetarife“)   │   nie über den Tunnel
+│     ──► tarife_lokal.json (bestätigt/korrigiert/ergänzt)  │
+│ (später API-Dienst :8101 ◄── cloudflared, Pfad /api/ ◄───┼── stats.jumut.ch/api/…)
 │ EVCC :7070            ◄── cloudflared ◄───────────────────┼── charging.jumut.ch (Access)
 │ git-publish.sh ──► GitHub, Branch "data" (optional)      │
 └──────────────────────────────────────────────────────────┘
@@ -32,6 +35,7 @@ der Web-Root wird alle 15 Minuten neu erzeugt und lokal auf Port 8099 ausgeliefe
 |---|---|---|---|
 | Collector | `ladestatistik-collector.service` | Dienst `collector` | Supervisor |
 | Webserver :8099 | `ladestatistik-web.service` | Dienst `web` | Supervisor |
+| Tarifpflege :8100 | von Hand: `ladestatistik admin --allow 127.0.0.1` | dito | Supervisor, über Ingress („Ladetarife“) |
 | Dashboard alle 15 min | `ladestatistik-publish.timer` | Dienst `publisher` | Supervisor |
 | Preis-Check täglich | `ladestatistik-tariffcheck.timer` | Dienst `pricewatch` | Supervisor |
 | Auto-Deploy alle 2 min | `ladestatistik-autodeploy.timer` (`deploy/autodeploy.sh`) | dito, `DEPLOY_MODE=compose` | Supervisor (`poll_seconds`) |

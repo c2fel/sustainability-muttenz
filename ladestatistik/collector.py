@@ -16,7 +16,8 @@ import signal
 import time
 from dataclasses import dataclass
 
-from . import catalog, db, sources
+from . import catalog, db, hafeed, sources
+from .analyze import pick_status
 from .config import Config
 from .status import normalize
 
@@ -24,6 +25,7 @@ log = logging.getLogger(__name__)
 
 FULL_SNAPSHOT_SINCE = 946684800  # 2000-01-01: liefert den Status aller EVSEs
 DELTA_OVERLAP_S = 120
+LIVE_HEARTBEAT_S = 240           # status.json spätestens so oft neu schreiben (Lebenszeichen)
 
 
 @dataclass
@@ -45,6 +47,9 @@ class Collector:
         self._dirty: set[tuple[str, str]] = set()
         self._last_flush = 0.0
         self._stop = False
+        self._live_core: dict | None = None
+        self._live_ts = 0.0
+        self._live_error = ""
         self._load_scope_from_db()
         self._load_open_runs()
 
@@ -165,6 +170,37 @@ class Collector:
             self._last_flush = now
         self.conn.commit()
 
+    # ------------------------------------------------- Live-Status für Home Assistant
+    def status_now(self, now: int) -> dict[str, str]:
+        """Aktueller Status pro Ladepunkt aus dem Arbeitsspeicher (frischer als die DB)."""
+        return pick_status(((eid, src, normalize(run.status_raw, src), run.end)
+                            for (eid, src), run in self.open.items()), now, self.cfg.max_gap_s)
+
+    def live(self, now: int | None = None) -> dict:
+        now = int(now or time.time())
+        return hafeed.live(self.scope, self.status_now(now), now, self.cfg)
+
+    def write_live(self, now: int | None = None) -> bool:
+        """Schreibt ``data/status.json``, wenn sich etwas geändert hat oder die Datei älter
+        als ``LIVE_HEARTBEAT_S`` ist (schont die SD-Karte). ``True`` = geschrieben."""
+        now = int(now or time.time())
+        data = self.live(now)
+        core = {k: v for k, v in data.items() if k != "generated_at"}
+        if core == self._live_core and now - self._live_ts < LIVE_HEARTBEAT_S:
+            return False
+        hafeed.write_json(self.cfg.report_dir / "data" / "status.json", data)
+        self._live_core, self._live_ts = core, now
+        return True
+
+    def _write_live_safely(self) -> None:
+        try:
+            self.write_live()
+            self._live_error = ""
+        except Exception as exc:  # noqa: BLE001 - die Aufzeichnung geht vor
+            if repr(exc) != self._live_error:
+                log.error("status.json nicht geschrieben: %r", exc)
+            self._live_error = repr(exc)
+
     # ------------------------------------------------------------------ Polls
     def _apply_ocpi(self, records: list[dict], ts: int) -> int:
         n = 0
@@ -222,6 +258,7 @@ class Collector:
             n = fn()
             self._log_poll(kind, True, n, int((time.time() - t0) * 1000))
             log.debug("%s: %d Datensätze", kind, n)
+            self._write_live_safely()
             return True
         except Exception as exc:  # noqa: BLE001
             self.conn.rollback()

@@ -4,7 +4,7 @@
 Raspberry Pi). Es wird **nur gelesen** – keine Sollwerte, keine Betriebsarten, keine
 Schreibbefehle.
 
-Im Dashboard „Heizung“ gibt es dafür den Reiter **„Gaskessel“**:
+Im Dashboard „Jumut AG“ (bis 29.11.2026 „Heizung“; die Adresse `/dashboard-heizung` ist geblieben) gibt es dafür den Reiter **„Gaskessel“**:
 
 * **Jetzt:** Brenner an/aus, Modulation, Heizbetrieb vs. Warmwasserladung, Aussen-, Kessel-
   und Warmwassertemperatur, Störung, geschätzte Gasleistung.

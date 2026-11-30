@@ -10,10 +10,13 @@ Struktur (Standard ``out_dir = site``, ``report_path = reports/charging``)::
     reports/charging/data/summary.json   Kennzahlen (ohne Tageswerte)
     reports/charging/data/daily.csv      Tageswerte pro Ladepunkt
     reports/charging/data/evses.csv      alle Ladepunkte mit Kennzahlen und Tarif
+    reports/charging/data/kennzahlen.json  kompakte Kennzahlen für Home Assistant
+    reports/charging/data/status.json      Live-Status (schreibt der Collector, nicht publish)
 """
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import html as htmllib
 import json
@@ -23,14 +26,52 @@ import time
 from importlib import resources
 from pathlib import Path
 
+from . import config as config_mod
+from . import db, hafeed, tarifpflege
 from .analyze import analyze
 from .config import Config
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - z.B. Windows: dann ohne Sperre
+    fcntl = None
+
+
+@contextlib.contextmanager
+def publish_lock(cfg_path):
+    """Sperre über Prozesse hinweg (Datei ``.publish.lock`` neben der Konfiguration).
+
+    publish läuft nach Zeitplan und zusätzlich nach jeder Tarifänderung aus der
+    Verwaltungsseite. Ohne Sperre könnte ein Lauf, der vor der Änderung begonnen hat,
+    nach dem neueren fertig werden und dessen Dateien mit dem alten Stand überschreiben.
+    """
+    path = Path(cfg_path).resolve().parent / ".publish.lock"
+    with open(path, "a") as handle:
+        if fcntl is not None:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if fcntl is not None:
+                fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def run_publish(cfg_path, days: float = 28, out_dir: Path | None = None) -> Path:
+    """publish mit Sperre. Die Konfiguration (samt Tarif-Journal) wird erst *in* der Sperre
+    gelesen: Der Lauf, der zuletzt beginnt, schreibt auch den neuesten Stand."""
+    with publish_lock(cfg_path):
+        cfg = config_mod.load(cfg_path)
+        conn = db.connect(cfg.db_path)
+        try:
+            return publish(conn, cfg, days=days, out_dir=out_dir)
+        finally:
+            conn.close()
 
 
 def _atomic_write(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")   # pro Prozess: publish läuft auch
+    tmp.write_text(text, encoding="utf-8")                   # aus der Verwaltungsseite
     os.replace(tmp, path)
 
 
@@ -58,7 +99,7 @@ def _evse_csv_rows(rows: list[dict], ref_ids: list[str]):
 
 def _write_csv(path: Path, rows: list[dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".csv.tmp")
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     with tmp.open("w", newline="", encoding="utf-8") as f:
         if rows:
             w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
@@ -119,6 +160,9 @@ def publish(conn, cfg: Config, days: float = 28, out_dir: Path | None = None) ->
     res = analyze(conn, cfg, days=days)
     res["title"] = cfg.public_title
     res["version"] = code_version()
+
+    hafeed.write_json(report / "data" / "kennzahlen.json",
+                      hafeed.kennzahlen(res, tarifpflege.groups(conn, cfg)))
 
     daily = res.pop("daily")
     evses = res.pop("evses")

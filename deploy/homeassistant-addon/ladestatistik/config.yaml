@@ -2,7 +2,7 @@
 # Der Code kommt beim Start von GitHub; neue Commits auf "branch" werden automatisch
 # geprüft und ausgerollt (alle poll_seconds).
 name: Ladestatistik Muttenz
-version: "0.2.0"
+version: "0.3.0"
 slug: ladestatistik
 description: Auslastung und Tarife öffentlicher Ladestationen aufzeichnen (ich-tanke-strom.ch / BFE)
 url: https://github.com/c2fel/sustainability-muttenz
@@ -13,12 +13,18 @@ arch:
 startup: application
 boot: auto
 init: false
+# Seitenleiste von Home Assistant: Tarife bestätigen, korrigieren, ergänzen und der Bericht.
+# Home Assistant meldet an (Ingress); Port 8100 wird nicht nach aussen geöffnet.
+ingress: true
+ingress_port: 8100
+panel_icon: mdi:ev-station
+panel_title: Ladetarife
 map:
   - addon_config:rw
 ports:
   8099/tcp: 8099
 ports_description:
-  8099/tcp: Web-Root stats.jumut.ch (statisch)
+  8099/tcp: Bericht und Daten für Home Assistant (nur lesend; später stats.jumut.ch)
 options:
   repository: https://github.com/c2fel/sustainability-muttenz.git
   branch: main

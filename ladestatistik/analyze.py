@@ -11,7 +11,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 
 from . import status as S
-from .config import Config
+from .config import ZONES, Config
 from .tariffs import TZ, price_session, summarize
 
 HOUR = 3600
@@ -93,6 +93,29 @@ def load_runs(conn, start: int, end: int) -> dict[str, dict[str, list]]:
         if e > s:
             out[r["evse_id"]][r["source"]].append((s, e, r["status"]))
     return out
+
+
+def pick_status(candidates, now: int, max_gap_s: int) -> dict[str, str]:
+    """Aktueller Status pro Ladepunkt aus ``(evse_id, source, status, end_ts)``, ältere
+    Einträge zuerst. Pro Quelle zählt der jüngste Eintrag, sofern er höchstens
+    ``max_gap_s`` alt ist; OCPI geht vor OICP."""
+    latest: dict[tuple[str, str], tuple[str, int]] = {}
+    for eid, source, status, end_ts in candidates:
+        latest[(eid, source)] = (status, end_ts)
+    out: dict[str, str] = {}
+    for wanted in ("oicp", "ocpi"):
+        for (eid, source), (status, end_ts) in latest.items():
+            if source == wanted and end_ts >= now - max_gap_s:
+                out[eid] = status
+    return out
+
+
+def current_status(conn, now: int, max_gap_s: int) -> dict[str, str]:
+    """Aktueller Status pro Ladepunkt aus der Datenbank (ohne Eintrag = keine aktuellen Daten)."""
+    rows = conn.execute("SELECT evse_id, source, status, end_ts FROM status_run "
+                        "WHERE end_ts >= ? ORDER BY id", (now - max_gap_s,))
+    return pick_status(((r["evse_id"], r["source"], r["status"], r["end_ts"]) for r in rows),
+                       now, max_gap_s)
 
 
 def preferred_source(per_source: dict[str, list]) -> str | None:
@@ -187,11 +210,8 @@ def _local_midnight(day: str) -> int:
     return int(dt.datetime(d.year, d.month, d.day, tzinfo=TZ).timestamp())
 
 
-def current_tariffs(conn, cfg: Config, at: int | None = None) -> dict[str, dict]:
-    """EVSE -> gültiger Tarif zum Zeitpunkt ``at``. Manuell erfasst geht vor API.
-
-    Jeder Tarif bekommt ``_origin`` = "api" | "manual".
-    """
+def api_tariffs(conn) -> dict[str, dict]:
+    """EVSE -> aktueller Tarif laut BFE-API (``_origin`` = "api")."""
     out: dict[str, dict] = {}
     rows = conn.execute(
         "SELECT et.evse_id, tv.json FROM evse_tariff et "
@@ -202,12 +222,24 @@ def current_tariffs(conn, cfg: Config, at: int | None = None) -> dict[str, dict]
         "  ON tv.tariff_key = v.tariff_key AND tv.last_seen = v.ls").fetchall()
     for r in rows:
         if r["evse_id"] not in out:
-            out[r["evse_id"]] = {**json.loads(r["json"]), "_origin": "api"}
+            # Felder mit "_" sind eigene Zusätze (Herkunft, geprüft, Link): aus fremden
+            # Daten nie übernehmen
+            tariff = {k: v for k, v in json.loads(r["json"]).items() if not k.startswith("_")}
+            out[r["evse_id"]] = {**tariff, "_origin": "api"}
+    return out
+
+
+def current_tariffs(conn, cfg: Config, at: int | None = None) -> dict[str, dict]:
+    """EVSE -> gültiger Tarif zum Zeitpunkt ``at``. Manuell erfasst geht vor API.
+
+    Jeder Tarif bekommt ``_origin`` = "api" | "manual".
+    """
+    out = api_tariffs(conn)
     at_date = _local(at or time.time()).date()
     for m in cfg.manual_tariffs:
         for eid in m.evse_ids:
             cur = cfg.manual_tariff_for(eid, at_date)
-            if cur is not None:
+            if cur is not None and cur.tariff is not None:   # None = "Preis der API verwenden"
                 out[eid] = cur.tariff
     return out
 
@@ -238,11 +270,29 @@ def tariff_changes(conn, cfg: Config) -> list[dict]:
     for m in cfg.manual_tariffs:
         for eid in m.evse_ids:
             by_evse[eid].append(m)
+    api = api_tariffs(conn) if any(m.use_api for m in cfg.manual_tariffs) else {}
     for eid, ms in by_evse.items():
-        for m in sorted(ms, key=lambda m: m.valid_from)[1:]:
-            out.append({"evse_id": eid, "ts": _local_midnight(m.valid_from), "kind": "manual",
-                        "tariff_key": m.tariff.get("id"), "tariff": m.tariff})
+        seq: list = []
+        for m in sorted(ms, key=lambda m: m.valid_from):   # stabil: bei gleichem Datum gilt der
+            if seq and seq[-1].valid_from == m.valid_from:  # später erfasste Eintrag (Korrektur,
+                seq[-1] = m                                 # Bestätigung)
+            else:
+                seq.append(m)
+        # "Preis der API verwenden" (tariff = None) zählt mit dem Preis der API
+        priced = [(m, m.tariff if m.tariff is not None else api.get(eid)) for m in seq]
+        for (_, before), (m, after) in zip(priced, priced[1:]):
+            if _price_signature(before) == _price_signature(after):
+                continue                                    # gleicher Preis = keine Änderung
+            change = {"evse_id": eid, "ts": _local_midnight(m.valid_from), "kind": "manual",
+                      "tariff_key": (after or {}).get("id")}
+            if after:
+                change["tariff"] = after
+            out.append(change)
     return sorted(out, key=lambda c: c["ts"])
+
+
+def _price_signature(tariff: dict | None) -> str | None:
+    return json.dumps(tariff.get("elements"), sort_keys=True) if tariff else None
 
 
 # --------------------------------------------------------------- Hauptauswertung
@@ -273,6 +323,7 @@ def _stats_row(meta: dict, st: EvseStats, tariff: dict | None, cfg: Config,
         "operator": meta.get("operator"),
         "owner": meta.get("owner"),
         "distance_m": meta.get("distance_m"),
+        "zone": cfg.zone(meta.get("distance_m")),
         "lat": meta.get("lat"), "lon": meta.get("lon"),
         "power_kw": meta.get("power_kw"),
         "power_type": meta.get("power_type"),
@@ -354,7 +405,7 @@ def _site_rows(rows: list[dict], stats: dict, chosen_runs: dict, start: int, end
             "site_key": key, "site_name": rs[0]["site_name"], "address": rs[0]["address"],
             "operator": rs[0]["operator"], "owner": rs[0]["owner"],
             "access": rs[0]["access"], "opening": rs[0]["opening"],
-            "distance_m": rs[0]["distance_m"], "is_focus": focus,
+            "distance_m": rs[0]["distance_m"], "is_focus": focus, "zone": rs[0]["zone"],
             "n_evse": len(rs), "power": _power_summary(rs),
             "evse_ids": [r["evse_id"] for r in rs],
             "utilization": round(g["mean_occupied"] / g["mean_operational"], 4)
@@ -377,6 +428,104 @@ def _site_rows(rows: list[dict], stats: dict, chosen_runs: dict, start: int, end
             **g,
         })
     out.sort(key=lambda s: (s["distance_m"] is None, s["distance_m"] or 0))
+    return out
+
+
+def _pooled(ids: list[str], stats: dict) -> dict:
+    """Kennzahlen über mehrere Ladepunkte, nach Zeit gewichtet (nicht Mittel der Mittel)."""
+    occ = sum(stats[e].occupied_s for e in ids)
+    op = sum(stats[e].operational_s for e in ids)
+    durs = [(b - a) / 60 for e in ids for a, b in stats[e].sessions]
+    return {
+        "utilization": round(occ / op, 4) if op else None,
+        "operational_h": round(op / HOUR, 1),
+        "sessions": len(durs),
+        "sessions_per_evse_day": round(len(durs) / (op / DAY), 2) if op >= 0.5 * DAY else None,
+        "median_session_min": round(statistics.median(durs)) if durs else None,
+    }
+
+
+def _zone_stats(rows: list[dict], stats: dict, chosen_runs: dict, start: int, end: int) -> dict:
+    """Auslastung je Zone (Nah, Umgebung, Gemeinde)."""
+    out = {}
+    for zone in ZONES:
+        zr = [r for r in rows if r["zone"] == zone]
+        ids = [r["evse_id"] for r in zr]
+        g = group_minutes({e: chosen_runs[e] for e in ids}, start, end) if ids else {}
+        out[zone] = {
+            "n_evse": len(zr), "n_sites": len({r["site_key"] for r in zr}),
+            **_pooled(ids, stats),
+            "sessions_per_day": round(sum(r["sessions_per_day"] or 0 for r in zr), 2),
+            "full_share": g.get("full_share"), "any_occupied_share": g.get("any_occupied_share"),
+            "known_h": g.get("known_h"),
+        }
+    return out
+
+
+def _price_classes(rows: list[dict], stats: dict, cfg: Config, ref_ac: str, ref_dc: str) -> dict:
+    """Auslastung je Preisklasse. Massgebend ist der Preis pro kWh eines Referenz-Ladevorgangs
+    (Standard: Einkauf, 1 h, 10 kWh) inklusive Zeit- und Startgebühren – der reine
+    Energiepreis würde Tarife mit Zeitgebühr zu günstig einordnen. Die obere Grenze gehört
+    zur günstigeren Klasse. Schnelllader (DC) bilden eine eigene Klasse."""
+    bounds = cfg.price_class_bounds
+    labels = [f"bis {bounds[0]:.2f}"] + [f"{a:.2f}–{b:.2f}" for a, b in zip(bounds, bounds[1:])] \
+        + [f"über {bounds[-1]:.2f}"]
+    buckets: dict[str, list] = {label: [] for label in labels}
+    buckets["DC (Schnellladen)"] = []
+    buckets["ohne Preis"] = []
+    for r in rows:
+        ref = ref_dc if r["is_dc"] else ref_ac
+        price = (r["ref_prices"].get(ref) or {}).get("chf_per_kwh")
+        if price is None:
+            buckets["ohne Preis"].append((r, None))
+        elif r["is_dc"]:
+            buckets["DC (Schnellladen)"].append((r, price))
+        else:
+            buckets[labels[sum(price > b for b in bounds)]].append((r, price))
+    classes = []
+    for label, members in buckets.items():
+        if not members:
+            continue
+        prices = [p for _, p in members if p is not None]
+        classes.append({
+            "label": label, "n_evse": len(members),
+            "n_sites": len({r["site_key"] for r, _ in members}),
+            "price_min": round(min(prices), 2) if prices else None,
+            "price_max": round(max(prices), 2) if prices else None,
+            **_pooled([r["evse_id"] for r, _ in members], stats),
+        })
+    label = next((s.label for s in cfg.ref_sessions if s.id == ref_ac), ref_ac)
+    return {"reference": label, "bounds": bounds, "classes": classes}
+
+
+def catalog_changes(conn, cfg: Config, now: int, days: int = 30) -> dict:
+    """Ladepunkte, die seit der ersten Erfassung neu dazugekommen oder aus dem Katalog
+    verschwunden sind (letzte ``days`` Tage). Der Collector gleicht den Katalog alle
+    ``catalog_interval_s`` ab; ein neuer Ladepunkt wird von da an mit aufgezeichnet."""
+    r = conn.execute("SELECT MIN(first_seen) a, MAX(last_seen) b FROM evse").fetchone()
+    first, latest = r["a"], r["b"]
+
+    def item(row, ts) -> dict:
+        dist = row["distance_m"]
+        return {"evse_id": row["evse_id"], "site_name": row["site_name"] or "",
+                "address": row["address"] or "", "operator": row["operator"] or "",
+                "distance_m": round(dist) if dist is not None else None,
+                "zone": cfg.zone(dist), "date": _local(ts).date().isoformat()}
+
+    out = {"n_evse": 0, "n_sites": 0, "new": [], "gone": []}
+    if latest is None:
+        return out
+    cur = conn.execute("SELECT COUNT(*) n, COUNT(DISTINCT site_key) s FROM evse WHERE last_seen = ?",
+                       (latest,)).fetchone()
+    out.update(n_evse=cur["n"], n_sites=cur["s"])
+    since = now - days * DAY
+    if first is not None:
+        out["new"] = [item(x, x["first_seen"]) for x in conn.execute(
+            "SELECT * FROM evse WHERE last_seen = ? AND first_seen > ? AND first_seen >= ? "
+            "ORDER BY first_seen DESC, evse_id", (latest, first + HOUR, since))]
+    out["gone"] = [item(x, x["last_seen"]) for x in conn.execute(
+        "SELECT * FROM evse WHERE last_seen < ? AND last_seen >= ? ORDER BY last_seen DESC, evse_id",
+        (latest, since))]
     return out
 
 
@@ -492,11 +641,7 @@ def analyze(conn, cfg: Config, days: float = 28, end: int | None = None) -> dict
     runs = load_runs(conn, start, end)
     meta = _evse_meta(conn)
     tariffs = current_tariffs(conn, cfg, end)
-    open_now = {}
-    for r in conn.execute("SELECT evse_id, source, status, end_ts FROM status_run "
-                          "WHERE end_ts >= ?", (end - cfg.max_gap_s,)):
-        if r["source"] == "ocpi" or r["evse_id"] not in open_now:
-            open_now[r["evse_id"]] = r["status"]
+    open_now = current_status(conn, end, cfg.max_gap_s)
 
     rows, stats, chosen_runs, sources = [], {}, {}, {}
     for eid, m in meta.items():
@@ -550,6 +695,10 @@ def analyze(conn, cfg: Config, days: float = 28, end: int | None = None) -> dict
                   "timeline": timeline(conn, {eid: sources[eid] for eid in focus_ids},
                                        end, cfg.timeline_days)},
         "sites": sites,
+        "zones": _zone_stats(rows, stats, chosen_runs, start, end),
+        "zone_bounds": {"near_m": cfg.near_radius_m, "area_m": cfg.area_radius_m},
+        "price_classes": _price_classes(rows, stats, cfg, ref["kurz"], ref["schnell"]),
+        "catalog": catalog_changes(conn, cfg, end),
         "municipality": {
             "name": cfg.municipality,
             "n_evse": len(rows), "n_sites": len(sites), "n_ac": len(ac), "n_dc": len(dc),

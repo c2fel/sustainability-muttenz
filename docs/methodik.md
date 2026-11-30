@@ -5,7 +5,12 @@
 * **Gemeinde Muttenz:** Aufgezeichnet werden alle Ladepunkte innerhalb der
   Gemeindegrenze gemäss swisstopo (BFS-Nr. 2770) – zurzeit 49 Ladepunkte an 18 Standorten.
   Die Postleitzahl ist dafür ungeeignet (z.B. liegt Vitra, PLZ 4127 Birsfelden, in Muttenz).
-* **Nahbereich (≤ 800 m Luftlinie):** 5 Standorte / 11 Ladepunkte mit Detailauswertung
+* **Zonen** nach Luftlinie zum Standort, ohne Überlappung: „Nah“ = näher als 300 m,
+  „Umgebung“ = 300 m bis und mit 1 km, „Gemeinde“ = alle übrigen Ladepunkte in Muttenz
+  (`near_radius_m`, `area_radius_m`). Kennzahlen einer Zone sind nach Zeit gewichtet:
+  belegte Zeit aller Ladepunkte durch ihre betriebsbereite Zeit.
+* **Nahbereich des Berichts (`focus_radius_m`, seit 30.11.2026 1 km = Nah + Umgebung; die
+  Zahlen unten stammen vom Stand ≤ 800 m):** 5 Standorte / 11 Ladepunkte mit Detailauswertung
   pro Standort (Steckbrief, Heatmap, Standzeiten, 7-Tage-Verlauf). Erweiterbar über
   `focus_radius_m` oder `focus_evse_ids`.
 * Optional lässt sich zusätzlich ein Umkreis aufzeichnen (`record_radius_km`, Standard 0).
@@ -97,6 +102,19 @@ Zusätzlich: **Standzeit mit vs. ohne Zeitgebühr** – zeigt, ob Blockier-/Zeit
 die Belegungsdauer verkürzen (wichtig für die Wirtschaftlichkeit: kürzere Standzeiten =
 mehr Ladevorgänge pro Ladepunkt).
 
+### Auslastung je Preisklasse
+
+Ladepunkte werden nach dem Preis eines typischen Ladevorgangs eingeteilt: Kosten pro kWh
+für „Einkauf, 1 h, 10 kWh“ inklusive Zeit- und Startgebühren (ein Tarif mit 0.39 CHF/kWh
+und 1.20 CHF/h kostet so 0.51 CHF/kWh). Der reine Energiepreis würde Tarife mit Zeitgebühr
+zu günstig einordnen. Grenzen: `price_class_bounds` (Standard 0.40 / 0.50 / 0.60 CHF/kWh);
+die Grenze gehört zur günstigeren Klasse. Schnelllader (DC) bilden eine eigene Klasse,
+Ladepunkte ohne Preis ebenfalls. Die Auslastung einer Klasse ist nach Zeit gewichtet.
+
+Eine Klasse mit wenigen Ladepunkten sagt wenig aus: Lage, Zugang und Öffnungszeiten
+wirken stärker als der Preis. Die Tabelle nennt deshalb immer die Anzahl Ladepunkte und
+Standorte.
+
 ### Manuell erfasste Tarife
 
 `tarife.toml` enthält für jeden Muttenzer Standort ohne API-Tarif einen Eintrag (AC und
@@ -108,6 +126,16 @@ Es gilt immer der Ad-hoc-Preis (ohne Abo, ohne Konto). Die Erstbefüllung stammt
 den Websites der Betreiber (`verified = false`, mit `confidence` hoch/mittel/tief); das
 Dashboard kennzeichnet ungeprüfte Preise. `tariff-check` meldet spätere Preisänderungen
 auf den Betreiber-Websites.
+
+Bestätigt, korrigiert und ergänzt wird in Home Assistant unter „Ladetarife“
+([ladestationen-home-assistant.md](ladestationen-home-assistant.md#tarife-pflegen)). Diese
+Entscheide stehen im lokalen Journal `tarife_lokal.json` und gehen `tarife.toml` vor. Für die
+Auswertung gilt:
+
+* Eine **Bestätigung** oder eine Korrektur mit dem bisherigen Datum ist keine Preisänderung.
+* Ein neuer Preis mit neuem `valid_from` ist eine Preisänderung (Vorher/Nachher-Vergleich).
+* „Preis der BFE-API verwenden“ hebt einen erfassten Preis ganz auf; es gilt, was der
+  Betreiber meldet.
 
 ## Wie viele Daten braucht es?
 

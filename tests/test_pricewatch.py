@@ -63,6 +63,69 @@ class ParserTest(unittest.TestCase):
         self.assertEqual(pricewatch.parse_migrol("<p>neues Layout</p>"), {})
 
 
+class SnapshotTest(unittest.TestCase):
+    def test_file_is_named_after_the_local_day_not_the_utc_day(self):
+        import datetime as dt
+        import tempfile
+        from unittest import mock
+        # 00:30 in Zürich ist in UTC noch der Vortag (im Add-on läuft die Uhr in UTC)
+        zurich = dt.datetime(2026, 12, 1, 0, 30, tzinfo=pricewatch.TZ)
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(pricewatch, "_now", return_value=zurich):
+            path = pricewatch.save_snapshot({}, Path(tmp))
+            self.assertEqual(path.name, "2026-12-01.json")
+            self.assertEqual(pricewatch.save_snapshot({}, Path(tmp), day="2026-11-29").name,
+                             "2026-11-29.json")
+
+
+class SnapshotMergeTest(unittest.TestCase):
+    """Ein misslungener Abruf darf den letzten guten Stand nicht verdrängen."""
+
+    GOOD = {"iwb": {"operator": "IWB", "url": "https://example.org/iwb",
+                    "fetched_at": "2026-11-29T05:00:00+00:00", "values": {"ac.energy": 0.5}},
+            "migrol": {"operator": "Migrol", "url": "https://example.org/m",
+                       "fetched_at": "2026-11-29T05:00:00+00:00", "values": {"lt22": 0.38}}}
+    LATER = {"iwb": {"operator": "IWB", "url": "https://example.org/iwb",
+                     "fetched_at": "2026-11-29T20:00:00+00:00", "error": "URLError('down')"},
+             "migrol": {"operator": "Migrol", "url": "https://example.org/m",
+                        "fetched_at": "2026-11-29T20:00:00+00:00", "values": {"lt22": 0.40}}}
+
+    def run_case(self, second_day):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            pricewatch.save_snapshot(self.GOOD, Path(tmp), day="2026-11-29")
+            path = pricewatch.save_snapshot(self.LATER, Path(tmp), day=second_day)
+            return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_failed_source_keeps_its_last_good_values_same_day(self):
+        snap = self.run_case("2026-11-29")
+        self.assertEqual(snap["iwb"]["values"], {"ac.energy": 0.5})
+        self.assertEqual(snap["iwb"]["fetched_at"], "2026-11-29T05:00:00+00:00")
+        self.assertNotIn("error", snap["iwb"])
+        self.assertIn("down", snap["iwb"]["failed"])
+        self.assertEqual(snap["iwb"]["failed_at"], "2026-11-29T20:00:00+00:00")
+        self.assertEqual(snap["migrol"]["values"], {"lt22": 0.40})          # neuer Wert gilt
+
+    def test_failed_source_keeps_its_last_good_values_next_day(self):
+        snap = self.run_case("2026-11-30")
+        self.assertEqual(snap["iwb"]["values"], {"ac.energy": 0.5})
+        self.assertIn("down", snap["iwb"]["failed"])
+
+    def test_a_good_fetch_clears_the_failure(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            pricewatch.save_snapshot(self.GOOD, Path(tmp), day="2026-11-29")
+            pricewatch.save_snapshot(self.LATER, Path(tmp), day="2026-11-29")
+            path = pricewatch.save_snapshot(self.GOOD, Path(tmp), day="2026-11-30")
+            self.assertNotIn("failed", json.loads(path.read_text(encoding="utf-8"))["iwb"])
+
+    def test_without_a_good_predecessor_the_error_is_stored(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pricewatch.save_snapshot(self.LATER, Path(tmp), day="2026-11-29")
+            self.assertIn("error", json.loads(path.read_text(encoding="utf-8"))["iwb"])
+
+
 class CompareTest(unittest.TestCase):
     def test_statuses(self):
         specs = config.normalize_specs([
@@ -113,6 +176,11 @@ class TarifeTomlTest(unittest.TestCase):
             for field in ("source", "url", "confidence", "note"):
                 self.assertTrue(spec.get(field), f"{m.site}: {field} fehlt")
             self.assertIn("verified", spec)
+
+    def test_open_entries_explain_where_to_find_the_price(self):
+        self.assertGreaterEqual(len(self.open), 1)
+        for o in self.open:
+            self.assertGreater(len(o["note"]), 40, o["site"])     # erscheint in der Tarifpflege
 
     def test_invalid_confidence(self):
         with self.assertRaises(ValueError):

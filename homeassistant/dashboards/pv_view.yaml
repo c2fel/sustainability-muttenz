@@ -1,0 +1,123 @@
+# Reiter "PV-Vorhersage" für das Dashboard "Jumut AG" – Solcast-Vorhersage aus EVCC neben dem
+# gemessenen Ertrag. Nur Standardkarten. Gehört zum Paket
+# homeassistant/packages/pv_vorhersage.yaml.
+#
+# Einfügen:
+#   python3 tools/ha_dashboard_view.py /config/.storage/lovelace.dashboard_heizung \
+#       homeassistant/dashboards/pv_view.yaml                   (danach: ha core restart)
+# oder ohne Neustart über den Raw-Konfigurationseditor des Dashboards.
+# Doku: docs/pv-vorhersage.md
+title: PV-Vorhersage
+path: pv
+type: sections
+max_columns: 4
+sections:
+  - type: grid
+    cards:
+      - type: heading
+        heading: Heute (Energie)
+        icon: mdi:weather-sunny
+      - type: tile
+        entity: sensor.pv_vorhersage_heute
+        name: Vorhersage
+      - type: tile
+        entity: sensor.pv_ertrag_heute
+        name: Ertrag
+      - type: heading
+        heading: Jetzt (Leistung)
+        icon: mdi:solar-power
+      - type: tile
+        entity: sensor.pv_vorhersage_leistung
+        name: Vorhersage
+      - type: tile
+        entity: sensor.smartme_pv_leistung
+        name: Gemessen
+        icon: mdi:solar-power
+      - type: heading
+        heading: Nächste Tage
+        icon: mdi:calendar-arrow-right
+      - type: tile
+        entity: sensor.pv_vorhersage_morgen
+        name: Morgen
+      - type: tile
+        entity: sensor.pv_vorhersage_ubermorgen
+        name: Übermorgen
+      - type: heading
+        heading: Treffsicherheit
+        icon: mdi:target
+      - type: tile
+        entity: sensor.pv_tagesvorhersage
+        name: Tagesvorhersage
+        grid_options:
+          columns: full
+      - type: tile
+        entity: sensor.pv_ertrag_gegenuber_vorhersage
+        name: Letzter Tag
+        grid_options:
+          columns: full
+      - type: tile
+        entity: sensor.pv_vorhersage_faktor_evcc
+        name: Faktor laut EVCC
+        grid_options:
+          columns: full
+      - type: markdown
+        content: >
+          Die Vorhersage stammt von **Solcast** und kommt über **EVCC**; Home Assistant
+          liest sie dort alle fünf Minuten ab.
+
+
+          **Tagesvorhersage** = Vorhersage für heute, festgehalten um 00:10 Uhr. EVCC passt
+          die Vorhersage für heute im Lauf des Tages an; für den Vergleich zählt der Stand vom
+          Tagesbeginn.
+
+
+          **Letzter Tag** = Ertrag in Prozent der Tagesvorhersage, berechnet um 23:58 Uhr.
+          100 % heisst: Die Vorhersage traf zu.
+
+
+          **Faktor laut EVCC** = dasselbe Verhältnis, wie EVCC es aus den letzten Tagen
+          schätzt.
+
+  - type: grid
+    column_span: 3
+    cards:
+      - type: heading
+        heading: Vorhersage und Ertrag
+        icon: mdi:chart-line
+      - type: history-graph
+        title: Leistung in den letzten drei Tagen
+        hours_to_show: 72
+        grid_options:
+          columns: full
+        entities:
+          - entity: sensor.pv_vorhersage_leistung
+            name: Vorhersage
+          - entity: sensor.smartme_pv_leistung
+            name: Gemessen
+      - type: statistics-graph
+        title: Ertrag pro Tag gegenüber der Tagesvorhersage
+        period: day
+        days_to_show: 14
+        chart_type: bar
+        stat_types:
+          - change
+          - max
+        grid_options:
+          columns: full
+        entities:
+          - entity: sensor.pv_ertrag_zahler
+            name: Ertrag
+          - entity: sensor.pv_tagesvorhersage
+            name: Vorhersage
+      - type: statistics-graph
+        title: Ertrag in Prozent der Tagesvorhersage
+        period: day
+        days_to_show: 30
+        chart_type: bar
+        stat_types:
+          - mean
+        grid_options:
+          columns: full
+        entities:
+          - entity: sensor.pv_ertrag_gegenuber_vorhersage
+            name: Ertrag gegenüber Vorhersage
